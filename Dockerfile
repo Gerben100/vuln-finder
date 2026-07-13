@@ -50,6 +50,9 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial \
     && mkdir -p /var/cache/apt/archives/partial
 
+# Claude Code CLI
+RUN npm install -g @anthropic-ai/claude-code
+
 # Application structure
 RUN mkdir -p /app/findings /app/logs /app/workspace
 
