@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""
+Orchestrator — runs on the host (rootless Podman).
+Reads list, brings up/controls containers.
+"""
+import logging
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# ─── Config ──────────────────────────────────────────────────────────────────
+BASE_DIR = Path(__file__).parent.resolve()
+LIST_FILE = BASE_DIR / "list"
+FINDINGS_DIR = BASE_DIR / "findings"
+LOG_DIR = BASE_DIR / "log"
+WORKSPACE_DIR = BASE_DIR / "workspace"
+IMAGE = "localhost/claude-fuzz:latest"
+SYNC_INTERVAL = 600          # 10 minutes
+CONTAINER_PREFIX = "cfuzz"
+MEMORY_GB = 4
+CPUS = 2
+
+DEPS_DIR = BASE_DIR / "deps"
+CLAUDE_AUTH_DIR = Path("/home/gerben/.claude")
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)-7s  %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+log = logging.getLogger("orchestrator")
+
+
+# ─── Parsing list ─────────────────────────────────────────────────────────────
+def parse_active_projects() -> list[str]:
+    projects: list[str] = []
+    with open(LIST_FILE) as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if ":" not in line:
+                continue
+            status, _, name = line.partition(":")
+            if status.strip() == "active" and name.strip():
+                projects.append(name.strip())
+    return projects
+
+
+# ─── Podman helpers ───────────────────────────────────────────────────────────
+def _podman(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["podman", *args], capture_output=True, text=True)
+
+
+def container_name(project: str) -> str:
+    safe = project.lower().replace(" ", "-").replace("/", "-")
+    return f"{CONTAINER_PREFIX}-{safe}"
+
+
+def container_state(name: str) -> str:
+    """Returns: 'running', 'exited', 'created', or '' if it does not exist."""
+    r = _podman("inspect", "-f", "{{.State.Status}}", name)
+    if r.returncode != 0:
+        return ""
+    return r.stdout.strip()
+
+
+def build_image() -> None:
+    log.info("Building Podman image %s ...", IMAGE)
+    subprocess.run(
+        [
+            "podman", "build",
+            "--network=host",
+            "--dns=127.0.0.53",   # host's systemd-resolved
+            "--build-arg", f"BUILD_UID={os.getuid()}",
+            "-t", IMAGE,
+            str(BASE_DIR),
+        ],
+        check=True,
+    )
+
+
+def ensure_container(project: str) -> None:
+    name = container_name(project)
+    findings_host = FINDINGS_DIR / project
+    log_host = LOG_DIR / project
+    workspace_host = WORKSPACE_DIR / project
+    findings_host.mkdir(parents=True, exist_ok=True)
+    findings_host.chmod(0o777)
+    log_host.mkdir(parents=True, exist_ok=True)
+    log_host.chmod(0o777)
+    workspace_host.mkdir(parents=True, exist_ok=True)
+    workspace_host.chmod(0o777)
+
+    state = container_state(name)
+
+    if state == "running":
+        log.info("  ✓ %-20s  running", name)
+        return
+
+    if state in ("exited", "created"):
+        log.info("  ↺ %-20s  restarting (%s)...", name, state)
+        r = subprocess.run(["podman", "start", name], capture_output=True, text=True)
+        if r.returncode != 0:
+            log.error("podman start %s failed:\n%s", name, r.stderr.strip())
+        return
+
+    # No container — create it
+    log.info("  + %-20s  creating...", name)
+
+    if not CLAUDE_AUTH_DIR.exists():
+        log.warning("%s not found — run 'claude login' as gerben first", CLAUDE_AUTH_DIR)
+
+    deps_file = DEPS_DIR / project
+    if not deps_file.exists():
+        log.warning("deps/%s not found — container will have no project-specific deps", project)
+
+    cmd = [
+        "podman", "run", "-d",
+        "--name", name,
+        "--network", "host",
+        "--dns=127.0.0.53",
+        # ── Security ──────────────────────────────────────────────
+        "--security-opt", "no-new-privileges",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,size=512m",
+        "--pids-limit", "256",
+        f"--memory={MEMORY_GB}g",
+        f"--cpus={CPUS}",
+        # ── Volumes ──────────────────────────────────────────────────────
+        "-v", f"{findings_host}:/app/findings:z",
+        "-v", f"{log_host}:/app/logs:z",
+        "-v", f"{workspace_host}:/app/workspace:z",
+        "-v", f"{CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z",
+        # ── Project dependencies ────────────────────────────────────────
+        *(["-v", f"{deps_file}:/app/deps.list:ro,z"] if deps_file.exists() else []),
+        # ── Env ────────────────────────────────────────────────────────
+        "-e", f"PROJECT_NAME={project}",
+        IMAGE,
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        log.error("podman run %s failed:\n%s", name, r.stderr.strip())
+        raise RuntimeError(f"Failed to create container {name}")
+    log.info("  ✓ %-20s  created & started", name)
+
+
+# ─── Main loop ────────────────────────────────────────────────────────────────
+def main() -> None:
+    FINDINGS_DIR.mkdir(exist_ok=True)
+    LOG_DIR.mkdir(exist_ok=True)
+
+    log.info("Claude-Fuzz Orchestrator starting (sync every %ds)", SYNC_INTERVAL)
+
+    # loginctl enable-linger is needed so user services survive without an active session
+    subprocess.run(["loginctl", "enable-linger"], check=False, capture_output=True)
+
+    build_image()
+
+    while True:
+        try:
+            projects = parse_active_projects()
+            if not projects:
+                log.warning("No active projects in list file")
+            else:
+                log.info("Active projects: %s", projects)
+                for project in projects:
+                    ensure_container(project)
+        except KeyboardInterrupt:
+            log.info("Interrupted, shutting down.")
+            sys.exit(0)
+        except Exception as exc:
+            log.error("Orchestrator error: %s", exc, exc_info=True)
+        else:
+            try:
+                time.sleep(SYNC_INTERVAL)
+            except KeyboardInterrupt:
+                log.info("Interrupted, shutting down.")
+                sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
