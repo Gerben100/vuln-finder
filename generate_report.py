@@ -32,16 +32,48 @@ SEVERITY_BADGE = {
 
 # ─── Data loading ─────────────────────────────────────────────────────────────
 def detect_severity(text: str) -> str:
-    # Search only in the "Severity: X" line, so as not to match "Critical Path" etc.
-    m = re.search(r'severity\s*:\s*(\w+)', text, re.IGNORECASE)
-    if m:
-        sev = m.group(1).upper()
-        if sev in SEVERITY_ORDER[:-1]:
-            return sev
+    valid = set(SEVERITY_ORDER[:-1])  # CRITICAL HIGH MEDIUM LOW
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        # Format: "Severity: HIGH" / "**Severity**: HIGH" / "**Severity** HIGH"
+        m = re.search(r'\*{0,2}severity\*{0,2}\s*:?\s*\**(\w+)', line, re.IGNORECASE)
+        if m:
+            sev = m.group(1).upper()
+            if sev in valid:
+                return sev
+        # Table format: "| Severity | HIGH |"
+        m = re.search(r'\|\s*severity\s*\|\s*\**(\w+)', line, re.IGNORECASE)
+        if m:
+            sev = m.group(1).upper()
+            if sev in valid:
+                return sev
+        # Format: "## Severity" — we take the next non-empty line
+        if re.match(r'#+\s*severity\s*$', line, re.IGNORECASE):
+            for next_line in lines[i+1:]:
+                candidate = re.sub(r'[*`_\[\]]', '', next_line).strip().split()[0] if next_line.strip() else ""
+                if candidate.upper() in valid:
+                    return candidate.upper()
+                if candidate:
+                    break
     return "UNKNOWN"
 
 
 def load_finding(path: Path) -> dict:
+    asan_path = path / "asan.log"
+    asan_text = ""
+    if asan_path.exists():
+        try:
+            asan_text = asan_path.read_text(errors="replace").strip()
+        except PermissionError:
+            asan_text = ""
+    reproduced = None
+    if asan_text:
+        reproduced = not asan_text.upper().startswith("NOT_REPRODUCED")
+
+    # Take the mtime of the last modified file inside the folder
+    mtimes = [f.stat().st_mtime for f in path.iterdir() if f.is_file()]
+    mtime = max(mtimes) if mtimes else path.stat().st_mtime
+
     finding: dict = {
         "id":            path.name,
         "project":       path.parent.name,
@@ -51,25 +83,32 @@ def load_finding(path: Path) -> dict:
         "code_location": "",
         "has_fuzztarget": (path / "fuzztarget.c").exists() or (path / "fuzztarget.cpp").exists(),
         "has_repro":      (path / "repro.sh").exists(),
-        "has_asan":       (path / "asan.log").exists(),
-        "mtime":          path.stat().st_mtime,
+        "has_asan":       asan_path.exists(),
+        "reproduced":     reproduced,
+        "mtime":          mtime,
     }
 
     desc_file = path / "description.md"
     if desc_file.exists():
-        text = desc_file.read_text(errors="replace")
-        finding["description"] = text
-        finding["severity"] = detect_severity(text)
-        # First non-heading line as title
-        for line in text.splitlines():
-            line = line.strip().lstrip("#").strip()
-            if line:
-                finding["title"] = line[:120]
-                break
+        try:
+            text = desc_file.read_text(errors="replace")
+            finding["description"] = text
+            finding["severity"] = detect_severity(text)
+            # First non-heading line as title
+            for line in text.splitlines():
+                line = line.strip().lstrip("#").strip()
+                if line:
+                    finding["title"] = line[:120]
+                    break
+        except PermissionError:
+            pass
 
     loc_file = path / "code_location.txt"
     if loc_file.exists():
-        finding["code_location"] = loc_file.read_text(errors="replace").strip()[:200]
+        try:
+            finding["code_location"] = loc_file.read_text(errors="replace").strip()[:200]
+        except PermissionError:
+            pass
 
     return finding
 
@@ -180,7 +219,13 @@ def finding_card(f: dict) -> str:
     has_parts = []
     if f["has_fuzztarget"]: has_parts.append("fuzz target")
     if f["has_repro"]:       has_parts.append("repro")
-    if f["has_asan"]:       has_parts.append("ASAN log")
+    if f["has_asan"]:
+        if f["reproduced"] is True:
+            has_parts.append('<span class="tag tag-ok">✓ reproduced</span>')
+        elif f["reproduced"] is False:
+            has_parts.append('<span class="tag tag-no">✗ not reproduced</span>')
+        else:
+            has_parts.append("ASAN log")
     parts_html = " ".join(
         p if p.startswith("<span") else f'<span class="tag">{p}</span>'
         for p in has_parts
