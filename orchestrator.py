@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Orchestrator — runs on the host (rootless Podman).
-Reads list, brings up/controls containers.
+Reads list, brings up/controls containers, monitors findings every 10 min.
+Persistence via Podman Quadlet (~/.config/containers/systemd/*.container).
 """
 import logging
 import os
@@ -214,6 +215,57 @@ def ensure_container(project: str) -> None:
     _install_quadlet(name, project)
 
 
+# ─── Findings monitoring ──────────────────────────────────────────────────────
+def count_findings(project: str) -> dict:
+    base = FINDINGS_DIR / project
+    if not base.exists():
+        return {"total": 0, "severities": {}}
+
+    severities: dict[str, int] = {}
+    total = 0
+    for entry in sorted(base.iterdir()):
+        if not entry.is_dir():
+            continue
+        total += 1
+        desc = entry / "description.md"
+        if desc.exists():
+            text = desc.read_text(errors="replace")
+            # We search only in the Severity: line, so we don't match "Critical Path" etc.
+            import re as _re
+            m = _re.search(r'severity\s*:\s*(\w+)', text, _re.IGNORECASE)
+            if m:
+                sev = m.group(1).upper()
+                if sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
+                    severities[sev] = severities.get(sev, 0) + 1
+    return {"total": total, "severities": severities}
+
+
+def report_findings(projects: list[str]) -> None:
+    log.info("─── Findings snapshot ───────────────────────────────────")
+    grand_total = 0
+    for p in projects:
+        info = count_findings(p)
+        grand_total += info["total"]
+        sev_str = " ".join(f"{k}:{v}" for k, v in info["severities"].items()) or "—"
+        log.info("  %-20s  %3d findings  [%s]", p, info["total"], sev_str)
+    log.info("  TOTAL: %d findings across %d projects", grand_total, len(projects))
+    log.info("─────────────────────────────────────────────────────────")
+
+
+def generate_report() -> None:
+    report_script = BASE_DIR / "generate_report.py"
+    if not report_script.exists():
+        return
+    r = subprocess.run(
+        ["python3", str(report_script)],
+        capture_output=True, text=True, cwd=str(BASE_DIR),
+    )
+    if r.returncode == 0:
+        log.info("HTML report regenerated → report.html")
+    else:
+        log.warning("Report generation error:\n%s", r.stderr[:500])
+
+
 # ─── Main loop ────────────────────────────────────────────────────────────────
 def main() -> None:
     FINDINGS_DIR.mkdir(exist_ok=True)
@@ -235,6 +287,8 @@ def main() -> None:
                 log.info("Active projects: %s", projects)
                 for project in projects:
                     ensure_container(project)
+                report_findings(projects)
+                generate_report()
         except KeyboardInterrupt:
             log.info("Interrupted, shutting down.")
             sys.exit(0)
