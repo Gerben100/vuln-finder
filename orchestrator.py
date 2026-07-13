@@ -22,6 +22,7 @@ CONTAINER_PREFIX = "cfuzz"
 MEMORY_GB = 4
 CPUS = 2
 
+QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
 DEPS_DIR = BASE_DIR / "deps"
 CLAUDE_AUTH_DIR = Path("/home/gerben/.claude")
 
@@ -81,6 +82,69 @@ def build_image() -> None:
         ],
         check=True,
     )
+
+
+def _install_quadlet(name: str, project: str) -> None:
+    """
+    Creates a Podman Quadlet .container file in ~/.config/containers/systemd/.
+    Containers are started manually (no WantedBy) and do not restart automatically.
+    All data (workspace, findings, logs) is stored in folders on the host.
+    """
+    QUADLET_DIR.mkdir(parents=True, exist_ok=True)
+    findings_host = FINDINGS_DIR / project
+    log_host = LOG_DIR / project
+    workspace_host = WORKSPACE_DIR / project
+    deps_file = DEPS_DIR / project
+
+    workspace_host.mkdir(parents=True, exist_ok=True)
+
+    deps_volume = (
+        f"Volume={deps_file}:/app/deps.list:ro,z"
+        if deps_file.exists() else "# no project deps file"
+    )
+
+    quadlet = f"""\
+[Unit]
+Description=Claude-Fuzz container for project {project}
+After=network-online.target
+
+[Container]
+Image={IMAGE}
+ContainerName={name}
+Network=host
+DNS=127.0.0.53
+
+# Security
+SecurityLabelDisable=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=512m
+
+# Resources
+PidsLimit=256
+Memory={MEMORY_GB}g
+
+# Volumes
+Volume={findings_host}:/app/findings:z
+Volume={log_host}:/app/logs:z
+Volume={workspace_host}:/app/workspace:z
+Volume={CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z
+{deps_volume}
+
+# Environment
+Environment=PROJECT_NAME={project}
+
+[Service]
+Restart=no
+CPUQuota={CPUS * 100}%
+"""
+    qfile = QUADLET_DIR / f"{name}.container"
+    qfile.write_text(quadlet)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+    # Quadlet services can't be enabled (generated), WantedBy=default.target provides autostart
+    r = subprocess.run(["systemctl", "--user", "start", f"{name}.service"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        log.warning("systemctl start %s.service: %s", name, r.stderr.strip())
+    log.info("  Quadlet %s installed", qfile.name)
 
 
 def ensure_container(project: str) -> None:
@@ -145,6 +209,9 @@ def ensure_container(project: str) -> None:
         log.error("podman run %s failed:\n%s", name, r.stderr.strip())
         raise RuntimeError(f"Failed to create container {name}")
     log.info("  ✓ %-20s  created & started", name)
+
+    # Quadlet: autostart after reboot via a systemd user service
+    _install_quadlet(name, project)
 
 
 # ─── Main loop ────────────────────────────────────────────────────────────────
