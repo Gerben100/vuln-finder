@@ -1,0 +1,15 @@
+# QEMU build dependencies
+libglib2-devel
+libpixman-devel
+zlib-devel
+libssl-devel
+libcap-ng-devel
+libaio-devel
+libattr-devel
+libfdt-devel
+libseccomp-devel
+libcurl-devel
+libselinux-devel
+libslirp-devel
+meson
+python3-devel

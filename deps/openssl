@@ -1,0 +1,3 @@
+# OpenSSL build dependencies
+perl-base
+zlib-devel

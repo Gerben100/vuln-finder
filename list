@@ -1,0 +1,22 @@
+# Format: active:project_name  or  inactive:project_name
+# One record = one container with a Claude session
+# active:apache2
+# active:kubernetes
+# inactive:podman
+# active:libvirt
+# active:posgress
+# inactive:java
+# inactive:dotnet
+# inactive:grub
+# active:python3
+# inactive:krb5
+# active:linux-pam
+# inactive:systemd
+# inactive:node
+# inactive:bash5
+# inactive:openssl
+# active:tomcat
+#  active:crun
+#  active: qemu
+  active: samba
+#  active: openssl
