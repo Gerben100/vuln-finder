@@ -11,6 +11,45 @@ RUN apt-get update \
     && apt-get clean && rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial \
     && mkdir -p /var/cache/apt/archives/partial
 
+RUN apt-get update && apt-get install -y \
+    \
+    # Basic build tools
+    curl wget git \
+    gcc gcc-c++ make binutils \
+    clang \
+    pkgconfig autoconf automake libtool cmake ninja-build \
+    python3 \
+    libssl-devel zlib-devel \
+    jq \
+    \
+    # ASAN / UBSAN runtime
+    libasan8 \
+    libubsan1 \
+    \
+    # Fuzzers (libFuzzer — part of clang, -fsanitize=fuzzer)
+    afl++ \
+    honggfuzz \
+    \
+    # Debugging
+    gdb \
+    lldb \
+    strace \
+    ltrace \
+    valgrind \
+    \
+    # Static analysis and utilities
+    cppcheck \
+    bear \
+    patchelf \
+    checksec \
+    \
+    # Node.js + npm
+    node npm \
+    \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial \
+    && mkdir -p /var/cache/apt/archives/partial
+
 # Application structure
 RUN mkdir -p /app/findings /app/logs /app/workspace
 
