@@ -27,8 +27,8 @@ WORKSPACE_DIR = Path("/app/workspace")
 # ─── CLAUDE-FUZZ prompt ────────────────────────────────────────────────────────
 CLAUDE_FUZZ = """\
 /loop Look for vulnerabilities in project {project} in the upstream unstable version. \
-Audit the code based on the upstream security policy. Get confirmations from sanitizers. \
-Assess criticality. Verify your results with fuzzing \
+Audit the code based on the upstream security policy. Get confirmations from sanitizers on real \
+upstream code (without pseudo-tests). Assess criticality. Verify your results with fuzzing \
 Do not touch or modify old folders in /app/findings. \
 For each new bug found, create a new folder /app/findings/<short_id>/ \
 (short_id — a short internal identifier like COMP001, for example QUIC001, SSL001, ASN001; \
