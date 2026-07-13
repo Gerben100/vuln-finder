@@ -3,6 +3,7 @@
 generate_report.py — reads findings/ and builds report.html with statistics.
 Launched by the orchestrator every 10 minutes, can also be run manually.
 """
+import argparse
 import json
 import re
 import sys
@@ -10,8 +11,40 @@ from datetime import datetime
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent.resolve()
-FINDINGS_DIR = BASE_DIR / "findings"
 OUTPUT = BASE_DIR / "report.html"
+
+
+def resolve_findings_dir(arg: str | None) -> Path:
+    if arg:
+        p = Path(arg).resolve()
+        if not p.exists():
+            print(f"ERROR: findings dir not found: {p}", file=sys.stderr)
+            sys.exit(1)
+        return p
+    # Auto-detect: prefer findings-all, fall back to findings
+    for candidate in ("findings-all", "findings"):
+        p = BASE_DIR / candidate
+        if p.exists() and p.is_dir():
+            return p
+    # Last resort: current working directory / findings-all
+    for candidate in ("findings-all", "findings"):
+        p = Path.cwd() / candidate
+        if p.exists() and p.is_dir():
+            return p
+    print(f"ERROR: no findings dir found in {BASE_DIR} or {Path.cwd()}", file=sys.stderr)
+    sys.exit(1)
+
+
+_args = argparse.ArgumentParser(add_help=False)
+_args.add_argument("--findings-dir", default=None)
+_args.add_argument("--output", default=None)
+_parsed, _ = _args.parse_known_args()
+
+FINDINGS_DIR = resolve_findings_dir(_parsed.findings_dir)
+if _parsed.output:
+    OUTPUT = Path(_parsed.output).resolve()
+
+print(f"Using findings dir: {FINDINGS_DIR}", file=sys.stderr)
 
 SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
 SEVERITY_COLOR = {
