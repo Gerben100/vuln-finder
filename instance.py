@@ -15,6 +15,8 @@ PROJECT = os.environ.get("PROJECT_NAME", "unknown")
 SESSION_HOURS = 8
 SESSION_SECS = SESSION_HOURS * 3600
 RESTART_PAUSE = 60  # pause between sessions
+# CLAUDE_MODE: fuzz (default) | verify | fix
+CLAUDE_MODE = os.environ.get("CLAUDE_MODE", "fuzz")
 
 FINDINGS_DIR = Path("/app/findings")
 LOGS_DIR = Path("/app/logs")
@@ -39,6 +41,47 @@ Every 2 hours and at the end of the session, update /app/workspace/progress.md +
 """
 
 
+CLAUDE_VERIFY = """\
+ATTENTION: this is a verification task, NOT a search for new vulnerabilities. \
+Do NOT look for new bugs. Do NOT clone repositories if it is not needed for compilation. \
+Do NOT run /loop. Run the task once and finish.\n\
+Your only task: go through each folder in /app/findings/ and for each:\n\
+1) Read description.md, code_location.txt, repro.sh, fuzztarget.c.\n\
+2) Reproduce the bug: run repro.sh. If it does not work — compile fuzztarget.c \
+with -fsanitize=address,undefined and run libFuzzer (30-60 seconds is enough).\n\
+3) Overwrite asan.log entirely with real ASAN/UBSAN output. \
+If it reproduced — paste the crash log. If not — write "NOT_REPRODUCED: <reason>".\n\
+4) Find the upstream security policy of project {project} on the internet. \
+Fix the "Severity:" field in description.md according to this policy (CRITICAL/HIGH/MEDIUM/LOW) \
+and add one sentence of justification.\n\
+After you have processed all folders in /app/findings/ — finish your work.\
+"""
+
+
+CLAUDE_FIX = """\
+ATTENTION: the task is COMPLETING incomplete findings. Do NOT look for new bugs. Do NOT run /loop. \
+Run once and finish.\n\
+Go through each folder in /app/findings/. For each folder check for the presence of 5 files: \
+fuzztarget.c, repro.sh, asan.log, code_location.txt, description.md.\n\
+For folders that are MISSING files:\n\
+1) Study the existing files to understand what the bug is.\n\
+2) Create the missing files with real content:\n\
+   - code_location.txt: file:line in the {project} sources\n\
+   - description.md: bug description, Severity: CRITICAL/HIGH/MEDIUM/LOW, component, recommendation\n\
+   - repro.sh: reproduction script based on fuzztarget.c\n\
+3) If asan.log is missing or empty — compile fuzztarget.c, run it, update asan.log.\n\
+Folders where all 5 files already exist — do not touch.\
+"""
+
+
+def build_prompt(project: str) -> str:
+    if CLAUDE_MODE == "verify":
+        return CLAUDE_VERIFY.format(project=project)
+    if CLAUDE_MODE == "fix":
+        return CLAUDE_FIX.format(project=project)
+    return CLAUDE_FUZZ.format(project=project)
+
+
 def run_session(session_num: int) -> None:
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     log_path = LOGS_DIR / f"{ts}_session{session_num:03d}.log"
@@ -47,7 +90,7 @@ def run_session(session_num: int) -> None:
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 
-    prompt = CLAUDE_FUZZ.format(project=PROJECT)
+    prompt = build_prompt(PROJECT)
 
     print(f"[{ts}] session {session_num} start | project={PROJECT}", flush=True)
 
@@ -107,6 +150,10 @@ def _sigterm_handler(signum, frame):
 
 def main() -> None:
     signal.signal(signal.SIGTERM, _sigterm_handler)
+    if CLAUDE_MODE in ("verify", "fix"):
+        print(f"[*] One-shot mode ({CLAUDE_MODE}) | project={PROJECT}", flush=True)
+        run_session(1)
+        return
     print(f"[*] Claude-Fuzz instance starting | project={PROJECT}", flush=True)
     session = 1
     while True:
