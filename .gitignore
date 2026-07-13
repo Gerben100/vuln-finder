@@ -1,0 +1,28 @@
+# Generated outputs
+report.html
+
+# Runtime data (tracked as empty dirs via .gitkeep)
+findings/*/
+log/*/
+
+# Findings archives (never commit — huge binaries)
+*.tar.gz
+*.tar
+*.zip
+
+# Claude Code runtime state (locks, sessions)
+.claude/
+
+# Scratch / drafts
+draft
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+
+# Editor
+*.swp
+*~
+draft~
