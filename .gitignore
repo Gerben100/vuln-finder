@@ -4,6 +4,10 @@ report.html
 # Runtime data (tracked as empty dirs via .gitkeep)
 findings/*/
 log/*/
+log/*.out
+log/*.log
+# Containers' working copies: source clones, built fuzzers, .claude creds
+workspace/
 
 # Findings archives (never commit — huge binaries)
 *.tar.gz
