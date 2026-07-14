@@ -17,6 +17,8 @@ RUN apt-get update && apt-get install -y \
     curl wget git \
     gcc gcc-c++ make binutils \
     clang \
+    llvm \
+
     pkgconfig autoconf automake libtool cmake ninja-build \
     python3 \
     libssl-devel zlib-devel \
@@ -49,6 +51,18 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial \
     && mkdir -p /var/cache/apt/archives/partial
+
+# ASAN/UBSAN symbolization: without it stack traces contain raw addresses
+# (binary+0xADDR) instead of function names and file:line.
+# IMPORTANT: /usr/bin/llvm-symbolizer on ALT is the llvm-alt-tool-wrapper wrapper,
+# which ASAN rejects ("invalid path to external symbolizer"). A real one is needed
+# an ELF binary from /usr/lib/llvm-<ver>/bin/. We make a stable symlink without binding
+# to the version and point ASAN_SYMBOLIZER_PATH at it.
+RUN ln -sf "$(ls /usr/lib/llvm-*/bin/llvm-symbolizer | head -1)" /usr/local/bin/llvm-symbolizer \
+    && /usr/local/bin/llvm-symbolizer --version
+ENV ASAN_SYMBOLIZER_PATH=/usr/local/bin/llvm-symbolizer
+ENV ASAN_OPTIONS=symbolize=1:print_module_map=0:detect_leaks=0:strip_path_prefix=/app/workspace/:abort_on_error=1
+ENV UBSAN_OPTIONS=symbolize=1:print_stacktrace=1:strip_path_prefix=/app/workspace/
 
 # Claude Code CLI
 RUN npm install -g @anthropic-ai/claude-code

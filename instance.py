@@ -35,7 +35,13 @@ For each new bug found, create a new folder /app/findings/<short_id>/ \
 Do NOT use the CVE-XXXX-XXXXX format — CVE numbers are assigned by MITRE, not you) and place in it: \
 1) fuzztarget.c (or .cpp) — the fuzzing target; \
 2) repro.sh — a minimal reproduction script; \
-3) asan.log — the ASAN/UBSAN/sanitizer output when running repro; \
+3) asan.log — the ASAN/UBSAN/sanitizer output when running repro. \
+asan.log MUST be readable: build the fuzzing target with the flags -g -fno-omit-frame-pointer \
+(and -O1 or -O0), do NOT strip the binary, so that the stack trace has function names and file:line, \
+not raw addresses like binary+0xADDR. Symbolization is already enabled via ASAN_OPTIONS/llvm-symbolizer; \
+if the trace still has raw addresses — run it through llvm-symbolizer or addr2line -e <binary> -f -C \
+and save the already-symbolized version to asan.log. Keep the essentials in asan.log (error, type, \
+the symbolized stack, source lines), the bulky shadow bytes dump may be omitted; \
 4) code_location.txt — file:line in the project sources; \
 5) description.md — severity (CRITICAL/HIGH/MEDIUM/LOW), component, recommendation. \
 At the start of each session read /app/workspace/progress.md (if it exists). \
