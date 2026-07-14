@@ -11,9 +11,15 @@ create the directory via `mktemp -d`, and locate your own files relative to the 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ```
 
-**(b) The script downloads the upstream sources ITSELF.** `git clone <repository>` and
-`git checkout <exact commit>` on which the bug reproduces. The same commit
+**(b) The script downloads the upstream sources ITSELF via git.** `git clone <repository>`
+and `git checkout <exact commit>` on which the bug reproduces — this is the **current
+commit of the upstream development branch** (the one on which you ran the audit). The same commit
 specify in `description.md` and `code_location.txt`.
+
+- **Do NOT download release tarballs** (`curl .../foo-X.Y.tar.gz`) and do not build from old
+  released versions — only `git clone` + `git checkout <HEAD commit>`.
+- The bug must reproduce exactly on this commit; those already fixed upstream
+  don't file bugs (see the «Novelty check» section in SKILL.md).
 
 **(c) The target is built FROM SOURCES inside the script.** All auxiliary files
 (`fuzztarget.c`, mock/stubs, headers, PoC input) keep INSIDE the finding folder or
@@ -28,3 +34,32 @@ in the script), exercising the real code path so the sanitizer produces exactly 
 `-fsanitize=address,undefined -g`. At the start, check for `git` and the compiler
 and fail cleanly with a message if something is missing. Print which crash is expected, and
 end with a real ASAN/UBSAN crash.
+
+- **Build on a modern compiler.** Clang ≥ 16 treats implicit function
+  declaration and implicit int as an **error**, so the old upstream C code
+  (e.g. the bundled termcap in bash) doesn't build without flags. Add
+  `-Wno-implicit-function-declaration -Wno-implicit-int` (or use the system
+  the library instead of the bundled version), so the repro builds on fresh clang/gcc.
+- **Do NOT silence build output to `/dev/null`.** You need to see a `configure`/`make` error.
+  If you want a quiet build — write the log to a file and on failure print its tail:
+  `make … >build.log 2>&1 || { tail -40 build.log; exit 1; }`.
+- **After the build, check that the binary was actually created** (`[ -x "$BIN" ] || { echo
+  "build produced no binary"; exit 1; }`), rather than relying on `make` having «seemingly
+  passed».
+
+## Mandatory self-check: run repro.sh from scratch
+
+`repro.sh` without a successful run is not a finding. **Before creating/finalizing the folder
+the finding, run the script yourself** in a clean temporary environment and make sure it
+runs from start to finish:
+
+1. Run `bash repro.sh` from an empty directory (no artifacts of previous
+   builds, only the files from the finding's folder).
+2. Make sure the script **itself** clones, builds and **drives to a real
+   ASAN/UBSAN crash** — not «halfway». If it fails at the build or does not
+   reproduces the crash — fix the script and run it again.
+3. Into `asan.log` put the output of **this exact** run of `repro.sh`, not some
+   a different, successful manually assembled build. asan.log and repro.sh must
+   match each other.
+4. Only when `repro.sh` reliably reproduces the crash on a clean run —
+   the finding can be considered complete.
