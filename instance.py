@@ -19,6 +19,8 @@ SESSION_SECS = SESSION_HOURS * 3600
 RESTART_PAUSE = 60  # pause between sessions
 # CLAUDE_MODE: fuzz (default) | verify | fix
 CLAUDE_MODE = os.environ.get("CLAUDE_MODE", "fuzz")
+# Model for sessions in the container (overridden by env CLAUDE_MODEL)
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
 
 FINDINGS_DIR = Path("/app/findings")
 LOGS_DIR = Path("/app/logs")
@@ -173,7 +175,7 @@ def run_session(session_num: int) -> None:
 
     prompt = build_prompt(PROJECT)
 
-    print(f"[{ts}] session {session_num} start | project={PROJECT}", flush=True)
+    print(f"[{ts}] session {session_num} start | project={PROJECT} | model={CLAUDE_MODEL}", flush=True)
 
     env = {
         **os.environ,
@@ -184,6 +186,7 @@ def run_session(session_num: int) -> None:
     cmd = [
         "claude",
         "--dangerously-skip-permissions",
+        "--model", CLAUDE_MODEL,
         "-p", prompt,
     ]
 
