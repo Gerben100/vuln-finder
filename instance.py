@@ -44,6 +44,9 @@ and save the already-symbolized version to asan.log. Keep the essentials in asan
 the symbolized stack, source lines), the bulky shadow bytes dump may be omitted; \
 4) code_location.txt — file:line in the project sources; \
 5) description.md — severity (CRITICAL/HIGH/MEDIUM/LOW), component, recommendation. \
+IMPORTANT: all text in description.md, code_location.txt, comments in repro.sh and progress.md \
+write in RUSSIAN. Technical terms, names of functions, files, fields and severity labels \
+(CRITICAL/HIGH/MEDIUM/LOW) leave as-is. \
 At the start of each session read /app/workspace/progress.md (if it exists). \
 Every 2 hours and at the end of the session, update /app/workspace/progress.md + /memory.\
 """
@@ -61,7 +64,7 @@ with -fsanitize=address,undefined and run libFuzzer (30-60 seconds is enough).\n
 If it reproduced — paste the crash log. If not — write "NOT_REPRODUCED: <reason>".\n\
 4) Find the upstream security policy of project {project} on the internet. \
 Fix the "Severity:" field in description.md according to this policy (CRITICAL/HIGH/MEDIUM/LOW) \
-and add one sentence of justification.\n\
+and add one sentence of justification IN RUSSIAN.\n\
 After you have processed all folders in /app/findings/ — finish your work.\
 """
 
@@ -77,6 +80,8 @@ For folders that are MISSING files:\n\
    - code_location.txt: file:line in the {project} sources\n\
    - description.md: bug description, Severity: CRITICAL/HIGH/MEDIUM/LOW, component, recommendation\n\
    - repro.sh: reproduction script based on fuzztarget.c\n\
+   IMPORTANT: write all description text (description.md, comments) in the RUSSIAN language; \
+   leave function/file/field names and severity labels as-is.\n\
 3) If asan.log is missing or empty — compile fuzztarget.c, run it, update asan.log.\n\
 Folders where all 5 files already exist — do not touch.\
 """
