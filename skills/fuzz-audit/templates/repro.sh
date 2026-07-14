@@ -34,6 +34,13 @@ cd "$WORK/src"
     -o "$WORK/fuzztarget" || { echo "build failed" >&2; exit 1; }
 [ -x "$WORK/fuzztarget" ] || { echo "build produced no binary" >&2; exit 1; }
 
-# (d) we run a real input through the real code path
-# we take the PoC file from the finding folder or generate it right here in "$WORK"
+# (d) IMPORTANT: "fuzztarget" here is an AUXILIARY diagnostic (a quick ASan
+# a stack trace), not confirmation of the bug. Real confirmation is a run via
+# the project's REAL command/API (for example, the built project binary and its real
+# CLI/protocol), not via a hand-written C driver that calls an internal function in
+# bypassing the normal path. If this is quick to do — replace the call below with the real
+# command. If a full-size ASan run via the real command is impractically
+# slow (see references/repro-requirements.md, item (d)) — build a SECOND,
+# a plain binary (without -fsanitize) of the same revision and run the real command on it,
+# expecting a clean crash on a signal (not Killed/OOM, not a timeout).
 "$WORK/fuzztarget" "$HERE/poc.bin"

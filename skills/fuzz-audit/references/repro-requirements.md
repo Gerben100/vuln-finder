@@ -36,9 +36,37 @@ specify in `description.md` and `code_location.txt`.
 generate directly in the script. Do NOT reference files outside the finding's folder or outside
 the cloned tree.
 
-**(d) A crash on a real input.** Reproduce the crash on a real
-user/attacker input (a PoC file from the finding's folder or generated
-in the script), exercising the real code path so the sanitizer produces exactly that crash.
+**(d) A crash on a real input via the project's REAL command.** Reproduce the crash
+on real user/attacker input (a PoC file from the finding's folder or
+generated in the script), exercising the real code path so the sanitizer produces
+exactly that crash.
+
+- **Run the built binary through its real interface** — the very command
+  or API that the attacker uses in the threat model (e.g. `bash -c 'printf
+  "%b" "$v"'`, `bash -c 'echo -e "$v"'`, a real CLI flag, a real HTTP request).
+  **Do NOT write a self-written C driver that calls the internal function directly**
+  (`ansicstr(buf, len, ...)` bypassing `printf`/`echo`) — this tests the function in
+  a vacuum, and does not confirm that the bug is really reachable through the path by which
+  the attacker will go. A self-written driver is suitable only as AUXILIARY diagnostics
+  (for a fast/precise ASan stack trace), but it doesn't replace verification through the real
+  input into the program.
+- **If the full ASan/UBSan path through the real command is impractically slow**
+  (e.g. the trigger requires hundreds of megabytes of input, while ASan gives superlinear
+  overhead on large buffers/realloc — that's what happened with BASH003, 10 MB already took
+  minutes) — don't give up on verification through the real input, but split it into two
+  step in repro.sh:
+  1. **Root-cause diagnosis** — a quick ASan/UBSan run (may be via a direct call
+     function or on a reduced input), to get a symbolized stack —
+     this goes into `asan.log`.
+  2. **Reachability confirmation** — the same vulnerable revision builds WITHOUT
+     sanitizers (plain `-O2`) and is run through the real command
+     (`bash -c 'printf "%b" "$v"'` etc.) with a full-size PoC. Expect a clean
+     a crash by signal (`Segmentation fault`, exit 128+11) — this confirms,
+     that the path is actually reachable and not hypothetical. Do NOT confuse a crash by
+     signal with `Killed`(OOM, SIGKILL) or a timeout — if you got them, this is not
+     confirmation of the bug, keep investigating.
+  Both results (diagnosis + reachability) go into `repro.sh`/`asan.log`; in
+  `description.md` explicitly state that the PoC was verified both ways.
 
 **(e) Explicit and portable dependencies.** `CC=${CC:-clang}`, flags
 `-fsanitize=address,undefined -g`. At the start, check for `git` and the compiler

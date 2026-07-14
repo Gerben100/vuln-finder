@@ -50,6 +50,35 @@ Mandatory checks before creating the finding folder:
 If you are unsure whether the bug is fixed or not — assume it needs rechecking on `HEAD`;
 don't create a finding «just in case».
 
+## Cross-check with documentation: don't confuse documented behavior with a bug
+
+Before writing up a finding, check **the project's own documentation** — is it not
+whether the found behavior is described as expected rather than as a bug.
+
+- Look in `doc/`, `docs/`, man pages (`man1`/`man3`/…), `README`, specifications
+  of the protocol/format (RFC, etc.), the project's security policy — mentions
+  the affected function/operation and such wordings as «no check for overflow»,
+  «unspecified behavior», «not validated», «caller must ensure», «undefined if…»,
+  «behavior is implementation-defined» and analogues in the project's language.
+- For example, the bash man page says directly about `$(( ))` arithmetic:
+  *«Evaluation is done in the largest fixed-width integers available, with no
+  check for overflow»* — that is, overflow and wrapping of the result there is not
+  a bug, but documented language behavior. The sanitizer (UBSan) in that case still
+  may still shout about UB — but that's a signal of an **incorrect C implementation**
+  intended behavior (relies on undefined behavior instead of
+  overflow-safe arithmetic), and NOT about a vulnerability.
+- If the behavior is **explicitly documented as expected/unverifiable** —
+  **do NOT create the finding**, even if the sanitizer reports an error. A program
+  that relies on such behavior contrary to the documentation is a bug in the program, not
+  of the upstream you are auditing.
+- If the documentation is **silent** about this spot (meaning the behavior is not declared as
+  intentional) — the sanitizer report remains a candidate finding; continue
+  calibration through the threat model (below).
+- The line between "UB in the implementation vs a language bug" can be subtle: if the C code relies on UB
+  for the sake of a documented result (like overflow-wrap in bash), this is **not
+  a security finding** — at most it's worth noting as a code-quality observation in
+  `progress.md`, but not file it as `/app/findings/<short_id>/`.
+
 ## Methodology
 
 1. Audit the code based on this project's **upstream security policy**.
@@ -62,7 +91,9 @@ don't create a finding «just in case».
 ## Severity scoring: by the threat model, not by the fact of a crash
 
 Severity reflects **the real threat per the project's security policy**, not «there is a crash →
-MEDIUM». The key question is **what the attacker controls**.
+MEDIUM». First do the cross-check with the documentation (above) — if the behavior
+documented as expected, there should be no finding at all. Next, the key
+question — **what the attacker controls**.
 
 - **Vulnerability** — when the crash is caused by **untrusted DATA** that the program
   handles normally: a file, a network packet, input, an environment variable, an argument from
@@ -96,8 +127,12 @@ in [references/repro-requirements.md](references/repro-requirements.md).
 
 **Mandatory:** before finalizing the finding, run `repro.sh` cleanly in an empty
 directory and make sure it builds upstream itself and drives it to a real
-an ASAN/UBSAN crash. In `asan.log` put the output of exactly this run. A repro that does not
-builds or does not reproduce the crash, — not a finding (details — in
+an ASAN/UBSAN crash **through a real command/API of the project**, not through a hand-written
+a driver around an internal function (see item (d) in
+[references/repro-requirements.md](references/repro-requirements.md)). In `asan.log`
+put the output of exactly this run. A reproduction that does not build, does not reproduce
+crash, or only hits an isolated function bypassing the real program path, —
+not a finding (details — in
 [references/repro-requirements.md](references/repro-requirements.md), section
 «Mandatory self-check»).
 
