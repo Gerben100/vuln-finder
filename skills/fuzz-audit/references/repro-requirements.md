@@ -47,26 +47,22 @@ exactly that crash.
   **Do NOT write a self-written C driver that calls the internal function directly**
   (`ansicstr(buf, len, ...)` bypassing `printf`/`echo`) — this tests the function in
   a vacuum, and does not confirm that the bug is really reachable through the path by which
-  the attacker will go. A self-written driver is suitable only as AUXILIARY diagnostics
-  (for a fast/precise ASan stack trace), but it doesn't replace verification through the real
-  input into the program.
-- **If the full ASan/UBSan path through the real command is impractically slow**
-  (e.g. the trigger requires hundreds of megabytes of input, while ASan gives superlinear
-  overhead on large buffers/realloc — that's what happened with BASH003, 10 MB already took
-  minutes) — don't give up on verification through the real input, but split it into two
-  step in repro.sh:
-  1. **Root-cause diagnosis** — a quick ASan/UBSan run (may be via a direct call
-     function or on a reduced input), to get a symbolized stack —
-     this goes into `asan.log`.
-  2. **Reachability confirmation** — the same vulnerable revision builds WITHOUT
-     sanitizers (plain `-O2`) and is run through the real command
-     (`bash -c 'printf "%b" "$v"'` etc.) with a full-size PoC. Expect a clean
-     a crash by signal (`Segmentation fault`, exit 128+11) — this confirms,
-     that the path is actually reachable and not hypothetical. Do NOT confuse a crash by
-     signal with `Killed`(OOM, SIGKILL) or a timeout — if you got them, this is not
-     confirmation of the bug, keep investigating.
-  Both results (diagnosis + reachability) go into `repro.sh`/`asan.log`; in
-  `description.md` explicitly state that the PoC was verified both ways.
+  the attacker will go. A crash through the real command is the only thing that confirms
+  the finding; a separate auxiliary driver is not required and not needed if
+  the real command crashes anyway.
+- **Sanitizer (ASan/UBSan) — by default, but not at any cost.** Build with
+  `-fsanitize=address,undefined`, if this fits within a reasonable time. But if
+  a full run of the real command under a sanitizer is impractically slow (e.g.
+  the trigger requires hundreds of megabytes of input, while ASan gives superlinear overhead on
+  large buffers/realloc — that's what happened with BASH003: 10 MB already took more than a minute,
+  512 MB threatened to take hours) — build WITHOUT sanitizers (plain `-O2`) and run the same
+  the real command. Expect a clean signal crash (`Segmentation fault`,
+  exit 128+11, etc.) — this is SUFFICIENT confirmation of the bug. Do NOT confuse a crash by
+  by a signal with `Killed` (OOM, SIGKILL) or a timeout — if you got them instead of
+  a signal crash, that's not confirmation, keep investigating.
+- Into `asan.log` put the output of **exactly the run** actually produced by the current
+  `repro.sh` — if it's a plain build with a signal crash, `asan.log` receives this
+  output (not a fabricated ASan report).
 
 **(e) Explicit and portable dependencies.** `CC=${CC:-clang}`, flags
 `-fsanitize=address,undefined -g`. At the start, check for `git` and the compiler
@@ -78,6 +74,17 @@ end with a real ASAN/UBSAN crash.
   (e.g. the bundled termcap in bash) doesn't build without flags. Add
   `-Wno-implicit-function-declaration -Wno-implicit-int` (or use the system
   the library instead of the bundled version), so the repro builds on fresh clang/gcc.
+- **Do NOT rely on `autoconf`/`automake` on a clean host.** Projects with autotools
+  usually keep the generated `configure` in git, but `git checkout` gives all
+  the files roughly the same mtime, which makes `make` decide that `configure.ac`
+  «newer» than `configure`, and tries to regenerate it via `autoconf` — which
+  may not exist on a clean host. Check `git ls-files | grep -x configure`; if
+  the file is tracked, fix the mtime order manually without invoking autotools:
+  ```sh
+  touch aclocal.m4 config.h.in configure.ac 2>/dev/null
+  sleep 1
+  touch configure
+  ```
 - **Do NOT silence build output to `/dev/null`.** You need to see a `configure`/`make` error.
   If you want a quiet build — write the log to a file and on failure print its tail:
   `make … >build.log 2>&1 || { tail -40 build.log; exit 1; }`.
@@ -99,8 +106,10 @@ runs from start to finish:
 1. Run `bash repro.sh` from an empty directory (no artifacts of previous
    builds, only the files from the finding's folder).
 2. Make sure the script **itself** clones, builds and **drives to a real
-   ASAN/UBSAN crash** — not «halfway». If it fails at the build or does not
-   reproduces the crash — fix the script and run it again.
+   of the crash through the project's real command** — not «halfway». The crash can be
+   a sanitizer (ASan/UBSan) or a clean signal crash on a plain build
+   (see item (d)) — both options are fine, if it's a report of the same bug.
+   If the script fails at the build or doesn't reproduce the crash — fix it and run again.
    - The clone during self-check must **actually happen**. If
      `git clone` of upstream from the current environment fails (needs auth, proxy,
      no access to the hosting) — this must be resolved (working git access to the repository),

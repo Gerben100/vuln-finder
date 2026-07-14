@@ -126,13 +126,15 @@ The requirements for `repro.sh` (self-containedness, portability) —
 in [references/repro-requirements.md](references/repro-requirements.md).
 
 **Mandatory:** before finalizing the finding, run `repro.sh` cleanly in an empty
-directory and make sure it builds upstream itself and drives it to a real
-an ASAN/UBSAN crash **through a real command/API of the project**, not through a hand-written
-a driver around an internal function (see item (d) in
-[references/repro-requirements.md](references/repro-requirements.md)). In `asan.log`
-put the output of exactly this run. A reproduction that does not build, does not reproduce
-crash, or only hits an isolated function bypassing the real program path, —
-not a finding (details — in
+directory and make sure it builds upstream itself and drives it to a real crash
+**through the project's real command/API**, not through a self-written driver around
+an internal function (see item (d) in
+[references/repro-requirements.md](references/repro-requirements.md)). The sanitizer
+(ASan/UBSan) — by default, but if it's impractically slow at the needed size
+input, a plain build with a clean crash on signal is acceptable — that is also
+confirmation. In `asan.log` put the output of exactly this run. A reproduction that does not
+build, does not reproduce the crash, or only hits an isolated function bypassing
+the real program path, — not a finding (details — in
 [references/repro-requirements.md](references/repro-requirements.md), section
 «Mandatory self-check»).
 
