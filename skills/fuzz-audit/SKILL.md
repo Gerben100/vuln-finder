@@ -29,11 +29,20 @@ only what reproduces on the current `HEAD` and is **not yet fixed**.
 
 Mandatory checks before creating the finding folder:
 
-1. **Reproduce on the current `HEAD`.** If on the latest commit of the development branch the bug
-   doesn't reproduce — it's already fixed, **do NOT create the finding**.
-2. **Check the history and changelog.** Review `git log`/`git blame` of the affected spot,
-   the files `CHANGES`/`NEWS`/`ChangeLog`, the list of patches and commits after the point where you
-   found the bug. If there is a commit/patch that fixes exactly this — **skip it**.
+1. **Reproduce the bug on a FRESHLY CLONED `HEAD` of the development branch.** Build and
+   trigger the crash specifically on the tree obtained via `git clone` + `git checkout` of the latest
+   commit of `master`/`main`/`develop` (see «Audit scope»). The crash must
+   reproduce **on this commit** — otherwise the bug is already fixed, **do NOT
+   create the finding**.
+   - **A release tag and a release patch series are NOT `HEAD`.** Checks of «not fixed
+     with patches `foo-5.2-001…037`» or «reproduces on tag `foo-5.2``»
+     **NOT ENOUGH**: the development branch runs ahead of the release, and the bug may have been fixed
+     there by a commit that is not in the release patch series. The only novelty criterion —
+     reproduction on the current commit of the development branch.
+2. **Check the history and changelog.** Review `git log`/`git blame` of the affected spot
+   **in the development branch** (not just the release patches), the files `CHANGES`/`NEWS`/
+   `ChangeLog`, commits after the point where you found the bug. If there is a commit that fixes
+   exactly this — **skip it**.
 3. **Check public sources.** Search the internet: the project's security advisories,
    the bug tracker, CVE, already submitted patches. If the bug is already known and fixed (or
    the fix was accepted) — **don't file it**; duplicates and reopenings are not needed.
@@ -49,6 +58,27 @@ don't create a finding «just in case».
 3. Assess the criticality (severity).
 4. Verify your results **by fuzzing** (libFuzzer/AFL++/honggfuzz are available in the image).
 5. Folders in `/app/findings` created by past sessions — **do NOT touch or modify them**.
+
+## Severity scoring: by the threat model, not by the fact of a crash
+
+Severity reflects **the real threat per the project's security policy**, not «there is a crash →
+MEDIUM». The key question is **what the attacker controls**.
+
+- **Vulnerability** — when the crash is caused by **untrusted DATA** that the program
+  handles normally: a file, a network packet, input, an environment variable, an argument from
+  a less-privileged party.
+- **Self-inflicted crashes are usually NOT a vulnerability.** If triggering requires the victim to
+  itself write/run a malicious **script/source/config** (the attacker
+  controls the CODE, not the data) — by the policy of most projects this is not
+  security bug. File such a thing as **LOW** or **don't file it** at all. Example: bash has
+  a crash from the contents of the script itself (`for ((;${x[@]};))`, `${x//*}`, etc.) does not
+  is considered a vulnerability — the shell executes what it was given to execute.
+- **Calibration by impact and reachability:** RCE/memory corruption on attacker
+  data via a real path → `HIGH`/`CRITICAL`; a crash/DoS on untrusted data →
+  `MEDIUM`; requires nontrivial local access or unusual conditions → `LOW`.
+- In `description.md` **explicitly describe the threat model:** who the attacker is, what they control
+  (data or code), by what path the input reaches. No convincing threat model —
+  severity **no higher than `LOW`**, and consider whether it's worth filing at all.
 
 ## Writing up the finding
 

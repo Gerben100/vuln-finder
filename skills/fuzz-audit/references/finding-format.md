@@ -33,6 +33,9 @@ ASAN/UBSAN/sanitizer output when running the repro. `asan.log` MUST be readable:
 
 ## 5. `description.md`
 
-Severity (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`), component, description, and recommendation.
-Write the severity line as `Severity: HIGH` — the report computes statistics from it.
-The template — in [../templates/description.md](../templates/description.md).
+Severity (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`), **threat model**, component, description, and
+recommendation. Write the severity line as `Severity: HIGH` — the report computes from it
+statistics. Set severity per the threat model (who the attacker is and what they control —
+data or code), not by the fact of the crash; self-inflicted crashes — no higher than `LOW` (see
+the «Severity assessment» section in SKILL.md). Skeleton — in
+[../templates/description.md](../templates/description.md).

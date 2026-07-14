@@ -20,6 +20,16 @@ specify in `description.md` and `code_location.txt`.
   released versions — only `git clone` + `git checkout <HEAD commit>`.
 - The bug must reproduce exactly on this commit; those already fixed upstream
   don't file bugs (see the «Novelty check» section in SKILL.md).
+- **Check cloning success explicitly.** Do NOT wrap `git clone` in a pipe with
+  a filter and `|| true` — this way a clone error (hosting unavailable, requires
+  auth, no such ref) gets swallowed, and the script fails obscurely at the next
+  step. Do it like this:
+
+  ```sh
+  git clone --depth=1 <repository> "$WORK/src" || { echo "git clone failed" >&2; exit 1; }
+  [ -d "$WORK/src/.git" ] || { echo "no $WORK/src/.git — clone did not happen" >&2; exit 1; }
+  git -C "$WORK/src" checkout <commit>      || { echo "checkout failed" >&2; exit 1; }
+  ```
 
 **(c) The target is built FROM SOURCES inside the script.** All auxiliary files
 (`fuzztarget.c`, mock/stubs, headers, PoC input) keep INSIDE the finding folder or
@@ -46,6 +56,11 @@ end with a real ASAN/UBSAN crash.
 - **After the build, check that the binary was actually created** (`[ -x "$BIN" ] || { echo
   "build produced no binary"; exit 1; }`), rather than relying on `make` having «seemingly
   passed».
+- **Do not silence errors in pipes and `|| true`.** With `set -euo pipefail` a pipe
+  `cmd | grep ... || true` hides the failure of `cmd`. If you need an output filter — preserve
+  the command's return code (`cmd >log 2>&1 || { tail log; exit 1; }`), and don't swallow it.
+  Each critical step (clone, checkout, configure, make, running the PoC) must either
+  either succeed, or fail explicitly with a clear message.
 
 ## Mandatory self-check: run repro.sh from scratch
 
@@ -58,6 +73,10 @@ runs from start to finish:
 2. Make sure the script **itself** clones, builds and **drives to a real
    ASAN/UBSAN crash** — not «halfway». If it fails at the build or does not
    reproduces the crash — fix the script and run it again.
+   - The clone during self-check must **actually happen**. If
+     `git clone` of upstream from the current environment fails (needs auth, proxy,
+     no access to the hosting) — this must be resolved (working git access to the repository),
+     otherwise the self-check can't be considered done, nor the finding ready.
 3. Into `asan.log` put the output of **this exact** run of `repro.sh`, not some
    a different, successful manually assembled build. asan.log and repro.sh must
    match each other.
