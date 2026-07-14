@@ -25,6 +25,7 @@ CPUS = 2
 
 QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
 DEPS_DIR = BASE_DIR / "deps"
+SKILLS_DIR = BASE_DIR / "skills"
 CLAUDE_AUTH_DIR = Path("/home/gerben/.claude")
 
 logging.basicConfig(
@@ -103,6 +104,10 @@ def _install_quadlet(name: str, project: str) -> None:
         f"Volume={deps_file}:/app/deps.list:ro,z"
         if deps_file.exists() else "# no project deps file"
     )
+    skills_volume = (
+        f"Volume={SKILLS_DIR}:/app/skills:ro,z"
+        if SKILLS_DIR.exists() else "# no skills dir"
+    )
 
     quadlet = f"""\
 [Unit]
@@ -128,6 +133,7 @@ Volume={findings_host}:/app/findings:z
 Volume={log_host}:/app/logs:z
 Volume={workspace_host}:/app/workspace:z
 Volume={CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z
+{skills_volume}
 {deps_volume}
 
 # Environment
@@ -199,6 +205,8 @@ def ensure_container(project: str) -> None:
         "-v", f"{log_host}:/app/logs:z",
         "-v", f"{workspace_host}:/app/workspace:z",
         "-v", f"{CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z",
+        # ── Claude skills (audit methodology) ─────────────────────────
+        *(["-v", f"{SKILLS_DIR}:/app/skills:ro,z"] if SKILLS_DIR.exists() else []),
         # ── Project dependencies ────────────────────────────────────────
         *(["-v", f"{deps_file}:/app/deps.list:ro,z"] if deps_file.exists() else []),
         # ── Env ────────────────────────────────────────────────────────

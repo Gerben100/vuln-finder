@@ -39,6 +39,15 @@ for f in settings.json settings.local.json; do
     [ -f "/app/claude-auth/$f" ] && cp "/app/claude-auth/$f" "/app/workspace/.claude/$f" && chmod 644 "/app/workspace/.claude/$f" || true
 done
 
+# Skills (audit methodology) from the read-only mount → into workspace/.claude/skills,
+# from where Claude Code picks them up (HOME=/app/workspace). Rebuilt on
+# each container start, so editing skills on the host = podman restart.
+if [ -d /app/skills ]; then
+    mkdir -p /app/workspace/.claude/skills
+    cp -a /app/skills/. /app/workspace/.claude/skills/
+    echo "[entrypoint] Skills copied to workspace."
+fi
+
 chown -R 1000:1000 /app/workspace/.claude 2>/dev/null || true
 
 # We switch to the non-root user: --dangerously-skip-permissions is forbidden as root

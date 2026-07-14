@@ -26,67 +26,15 @@ FINDINGS_DIR = Path("/app/findings")
 LOGS_DIR = Path("/app/logs")
 WORKSPACE_DIR = Path("/app/workspace")
 
-# ─── CLAUDE-FUZZ prompt ────────────────────────────────────────────────────────
-CLAUDE_FUZZ = """\
-/loop Look for vulnerabilities in project {project} in the upstream unstable version. \
-Audit the code based on the upstream security policy. Get confirmations from sanitizers on real \
-upstream code (without pseudo-tests). Assess criticality. Verify your results with fuzzing \
-Do not touch or modify old folders in /app/findings. \
-For each new bug found, create a new folder /app/findings/<short_id>/ \
-(short_id — a short internal identifier like COMP001, for example QUIC001, SSL001, ASN001; \
-Do NOT use the CVE-XXXX-XXXXX format — CVE numbers are assigned by MITRE, not you) and place in it: \
-1) fuzztarget.c (or .cpp) — the fuzzing target; \
-2) repro.sh — a minimal reproduction script; \
-3) asan.log — the ASAN/UBSAN/sanitizer output when running repro. \
-asan.log MUST be readable: build the fuzzing target with the flags -g -fno-omit-frame-pointer \
-(and -O1 or -O0), do NOT strip the binary, so that the stack trace has function names and file:line, \
-not raw addresses like binary+0xADDR. Symbolization is already enabled via ASAN_OPTIONS/llvm-symbolizer; \
-if the trace still has raw addresses — run it through llvm-symbolizer or addr2line -e <binary> -f -C \
-and save the already-symbolized version to asan.log. Keep the essentials in asan.log (error, type, \
-the symbolized stack, source lines), the bulky shadow bytes dump may be omitted; \
-4) code_location.txt — file:line in the project sources; \
-5) description.md — severity (CRITICAL/HIGH/MEDIUM/LOW), component, recommendation. \
-IMPORTANT: all text in description.md, code_location.txt, comments in repro.sh and progress.md \
-write in RUSSIAN. Technical terms, names of functions, files, fields and severity labels \
-(CRITICAL/HIGH/MEDIUM/LOW) leave as-is. \
-At the start of each session read /app/workspace/progress.md (if it exists). \
-Every 2 hours and at the end of the session, update /app/workspace/progress.md + /memory.\
-"""
-
-
-CLAUDE_VERIFY = """\
-ATTENTION: this is a verification task, NOT a search for new vulnerabilities. \
-Do NOT look for new bugs. Do NOT clone repositories if it is not needed for compilation. \
-Do NOT run /loop. Run the task once and finish.\n\
-Your only task: go through each folder in /app/findings/ and for each:\n\
-1) Read description.md, code_location.txt, repro.sh, fuzztarget.c.\n\
-2) Reproduce the bug: run repro.sh. If it does not work — compile fuzztarget.c \
-with -fsanitize=address,undefined and run libFuzzer (30-60 seconds is enough).\n\
-3) Overwrite asan.log entirely with real ASAN/UBSAN output. \
-If it reproduced — paste the crash log. If not — write "NOT_REPRODUCED: <reason>".\n\
-4) Find the upstream security policy of project {project} on the internet. \
-Fix the "Severity:" field in description.md according to this policy (CRITICAL/HIGH/MEDIUM/LOW) \
-and add one sentence of justification IN RUSSIAN.\n\
-After you have processed all folders in /app/findings/ — finish your work.\
-"""
-
-
-CLAUDE_FIX = """\
-ATTENTION: the task is COMPLETING incomplete findings. Do NOT look for new bugs. Do NOT run /loop. \
-Run once and finish.\n\
-Go through each folder in /app/findings/. For each folder check for the presence of 5 files: \
-fuzztarget.c, repro.sh, asan.log, code_location.txt, description.md.\n\
-For folders that are MISSING files:\n\
-1) Study the existing files to understand what the bug is.\n\
-2) Create the missing files with real content:\n\
-   - code_location.txt: file:line in the {project} sources\n\
-   - description.md: bug description, Severity: CRITICAL/HIGH/MEDIUM/LOW, component, recommendation\n\
-   - repro.sh: reproduction script based on fuzztarget.c\n\
-   IMPORTANT: write all description text (description.md, comments) in the RUSSIAN language; \
-   leave function/file/field names and severity labels as-is.\n\
-3) If asan.log is missing or empty — compile fuzztarget.c, run it, update asan.log.\n\
-Folders where all 5 files already exist — do not touch.\
-"""
+# ─── Mode prompts ───────────────────────────────────────────────────────────
+# The methodology is moved into Claude Code skills (/app/workspace/.claude/skills,
+# mounted from hantis-ai/skills). Here — only entry points.
+#   fuzz   : /loop + fuzz-audit skill    (endless search within the session)
+#   verify : verify-findings skill       (one-shot)
+#   fix    : fix-findings skill          (one-shot)
+CLAUDE_FUZZ = "/loop /fuzz-audit {project}"
+CLAUDE_VERIFY = "/verify-findings {project}"
+CLAUDE_FIX = "/fix-findings {project}"
 
 
 def build_prompt(project: str) -> str:
