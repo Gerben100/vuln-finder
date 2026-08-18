@@ -47,9 +47,14 @@ make -j"$(nproc 2>/dev/null || echo 2)" <needed-target> >build.log 2>&1 \
 BIN="$WORK/src/<binary>"
 [ -x "$BIN" ] || { echo "build produced no binary" >&2; exit 1; }
 
-# (d) A crash via the project's REAL command/API (not via a hand-written C driver,
-# that calls an internal function bypassing the normal path). The PoC — from the finding folder
-# or generated right here in "$WORK".
+# (d) A crash via the project's REAL command/API. FORBIDDEN: #include of a source
+# of the project, hand-written stub/mock host/framework functions instead of their real
+# implementation, a direct call of an internal function from your own main(), manually
+# assembled input structures/state. If the bug is in code that is invoked
+# only by something else (a library, a plugin, a kernel module, a framework callback) —
+# build and invoke via the PUBLIC API/protocol of the real host (see
+# repro-requirements.md, "How to find the real interface"). The PoC — from the
+# the finding folder or generated right here in "$WORK".
 "$BIN" <real-attacker-arguments> "$HERE/poc.bin"
 STATUS=$?
 if [ "$STATUS" -ge 128 ]; then

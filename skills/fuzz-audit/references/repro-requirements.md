@@ -50,6 +50,41 @@ exactly that crash.
   the attacker will go. A crash through the real command is the only thing that confirms
   the finding; a separate auxiliary driver is not required and not needed if
   the real command crashes anyway.
+
+- **Forbidden patterns (hard ban, not a recommendation).** A finding with such a
+  `repro.sh`/`fuzztarget.c` **is not accepted**, even if the sanitizer fired:
+  - `#include "path/to/module/source.c"` — direct inclusion of the project's source,
+    to gain access to `static` functions bypassing the public API;
+  - one's own `stub`/`mock` implementations of functions that in production are provided by
+    the caller (framework, kernel, host process, a library one level up) —
+    instead of their real implementation — just to link and call
+    the internal entry point directly;
+  - a direct call to the function found in `code_location.txt` from one's own
+    `main()`, if in production this function is called only through an intermediate
+    layer (dispatcher, protocol handler, VFS, callback mechanism, etc.) —
+    even if formally it's a public function, not `static`/internal;
+  - manual construction of input structures/state in memory (`memset(buf, 0xAA,
+    ...)`, manually set struct fields) instead of obtaining this
+    the state through a real call path of the program.
+
+- **How to find the real interface if the bug is not in a standalone binary but in
+  code that is called only by something else** (a library, plugin, module
+  of the kernel, a protocol handler, a framework callback, etc.) — such code by itself
+  does not run by itself, it's invoked by a host process/host program. «The real
+  interface» in this case is the **host's public API/protocol**, not the internal
+  the symbols of the found code:
+  - If the host is realistic to build (open source, a lightweight build) —
+    build the **real** host and reach the bug through its public API/protocol,
+    the way real calling code does in production. Don't substitute the host
+    self-written stubs — link/build with its real implementation.
+  - If you run the entire real program that uses this code in
+    production (a daemon, a CLI utility, a real protocol client), practical —
+    this confirms the finding even more strongly; use that option if it does not
+    will take an unreasonably long time.
+  - If neither can be done in a reasonable time — **don't file** the finding
+    as confirmed; you may record it as a hypothesis in `progress.md`
+    («presumably vulnerable, not confirmed through a real call path»), but
+    not to create `/app/findings/<id>/`.
 - **Sanitizer (ASan/UBSan) — by default, but not at any cost.** Build with
   `-fsanitize=address,undefined`, if this fits within a reasonable time. But if
   a full run of the real command under a sanitizer is impractically slow (e.g.
@@ -103,6 +138,14 @@ end with a real ASAN/UBSAN crash.
 the finding, run the script yourself** in a clean temporary environment and make sure it
 runs from start to finish:
 
+0. **First check `repro.sh` and all embedded/attached C code for forbidden
+   patterns from item (d)** — direct `#include`s of the project's sources, self-written
+   stub/mock implementations of host-framework functions, a direct call to an internal function
+   from its own `main()`, manually assembled input structures. If you find such a
+   pattern — it's a self-written driver; rewrite the repro through a real public
+   interface (see «How to find the real interface» above) **before** you continue
+   the self-check. A finding with such a repro is not filed, even if steps 1–4 below
+   are formally passed.
 1. Run `bash repro.sh` from an empty directory (no artifacts of previous
    builds, only the files from the finding's folder).
 2. Make sure the script **itself** clones, builds and **drives to a real
