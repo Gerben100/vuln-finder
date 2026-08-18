@@ -2,6 +2,7 @@
 report.html
 
 # Runtime data (tracked as empty dirs via .gitkeep)
+list
 findings/*/
 log/*/
 log/*.out
