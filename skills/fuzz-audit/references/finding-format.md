@@ -4,7 +4,30 @@ Each finding is a folder `/app/findings/<short_id>/` of **5 files**.
 
 ## 1. `fuzztarget.c` (or `.cpp`)
 
-A fuzzing target that runs the vulnerable code path on input data.
+**This is not a test of one finding — it is a full fuzzing target for the subsystem.**
+The bug you found is only what this target has already caught; the target itself must
+cover the entire input format/API of the subsystem, not just the branch with the found
+bug:
+
+- The format is a real fuzzer that can be run for a campaign, not
+  a one-off run with a single input: `LLVMFuzzerTestOneInput(const uint8_t
+  *data, size_t size)` for libFuzzer (`-fsanitize=fuzzer,address,undefined`)
+  or a persistent-mode harness for AFL++/honggfuzz — whichever is more appropriate for the format
+  input of this project.
+- The target exercises **the same subsystem entry point** through which the attacker can reach it at all
+  reaches the found bug (the whole parser/protocol/API, not a single function from
+  `code_location.txt`), — this way fuzzing of this target can find other bugs
+  in the same code path, not just hitting the already-known one again.
+- Before marking the "verify by fuzzing" item (SKILL.md, methodology,
+  item 4) as done — actually run `fuzztarget.c` with a fuzzer for at least a few
+  minutes, not a single iteration. A target that exists only to once
+  reach a known crash, doesn't meet this and isn't considered a fuzzing target.
+- `fuzztarget.c` — a research tool and a living artifact for future
+  sessions (the next session can keep fuzzing this same target further), not
+  part of the proof of a specific bug. Deterministic confirmation
+  of exactly this crash through the project's real interface is the job of `repro.sh`
+  (see below); `fuzztarget.c`, unlike it, is not required to be self-contained
+  and portable to a clean host.
 
 ## 2. `repro.sh`
 

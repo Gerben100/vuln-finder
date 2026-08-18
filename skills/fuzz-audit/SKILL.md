@@ -86,6 +86,9 @@ whether the found behavior is described as expected rather than as a bug.
    without pseudo-tests or mock wrappers that substitute the vulnerable path.
 3. Assess the criticality (severity).
 4. Verify your results **by fuzzing** (libFuzzer/AFL++/honggfuzz are available in the image).
+   `fuzztarget.c` — not a test for a single finding, but a full fuzzing target for the whole
+   subsystem (a real libFuzzer/AFL++ harness that can be run as a campaign);
+   details — in [references/finding-format.md](references/finding-format.md).
 5. Folders in `/app/findings` created by past sessions — **do NOT touch or modify them**.
 
 ## Severity scoring: by the threat model, not by the fact of a crash
