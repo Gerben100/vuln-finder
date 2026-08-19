@@ -260,6 +260,37 @@ def report_findings(projects: list[str]) -> None:
     log.info("─────────────────────────────────────────────────────────")
 
 
+def report_session_health(projects: list[str]) -> None:
+    """Summary of the outcome of the latest sessions for each project from
+    log/<project>/session_health.log (written by instance.py). Immediately shows the container,
+    that only breeds short failures — something that last time was noticed only
+    manually across thousands of identical logs.
+    """
+    log.info("─── Session health (last 20) ────────────────────────────")
+    for p in projects:
+        hlog = LOG_DIR / p / "session_health.log"
+        if not hlog.exists():
+            log.info("  %-20s  no session_health.log (update instance.py)", p)
+            continue
+        try:
+            lines = hlog.read_text(errors="replace").strip().splitlines()
+        except OSError as exc:
+            log.info("  %-20s  can't read: %s", p, exc)
+            continue
+        tail = lines[-20:]
+        fails = sum(1 for ln in tail if "outcome=SHORT_FAIL" in ln or "outcome=ERROR" in ln)
+        oks = sum(1 for ln in tail if "outcome=OK" in ln or "outcome=TIMEOUT" in ln)
+        last = lines[-1] if lines else ""
+        cause = next((t for t in last.split() if t.startswith("cause=")), "cause=?")
+        all_fail = bool(tail) and fails == len(tail)
+        log.info("  %s%-20s  ok=%-2d fail=%-2d  %s",
+                 "⚠ " if all_fail else "  ", p, oks, fails, cause)
+        if all_fail:
+            log.warning("     %-18s  ALL last %d sessions failed; see %s",
+                        "", len(tail), hlog)
+    log.info("─────────────────────────────────────────────────────────")
+
+
 def generate_report() -> None:
     report_script = BASE_DIR / "generate_report.py"
     if not report_script.exists():
@@ -296,6 +327,7 @@ def main() -> None:
                 for project in projects:
                     ensure_container(project)
                 report_findings(projects)
+                report_session_health(projects)
                 generate_report()
         except KeyboardInterrupt:
             log.info("Interrupted, shutting down.")
