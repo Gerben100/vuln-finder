@@ -1,6 +1,7 @@
+v0.0.3
 ```
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║                              H A N T I S - A I                               ║
+║                              vuln - finder                                   ║
 ║                                                                              ║
 ║             Claude Code searches for vulnerabilities in upstream projects 24/║
 ║           1 project → 1 container · findings and logs → to the host disk     ║
