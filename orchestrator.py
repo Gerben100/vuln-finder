@@ -97,6 +97,27 @@ def container_state(name: str) -> str:
     return r.stdout.strip()
 
 
+def _image_id(ref: str) -> str:
+    """Image ID (without the sha256: prefix) or '' if not found."""
+    r = _podman("inspect", "-f", "{{.Id}}", ref)
+    return r.stdout.strip().removeprefix("sha256:") if r.returncode == 0 else ""
+
+
+def _container_image_id(name: str) -> str:
+    """ID of the image the container was CREATED from (without the sha256: prefix)."""
+    r = _podman("inspect", "-f", "{{.Image}}", name)
+    return r.stdout.strip().removeprefix("sha256:") if r.returncode == 0 else ""
+
+
+def container_image_stale(name: str) -> bool:
+    """True if the container's image differs from the current claude-fuzz:latest —
+    i.e. the image was rebuilt (new instance.py/entrypoint.sh), but the container was created
+    from an old snapshot. Then it must be recreated, not just podman start."""
+    cur = _image_id(IMAGE)
+    cont = _container_image_id(name)
+    return bool(cur) and bool(cont) and cur != cont
+
+
 def build_image() -> None:
     log.info("Building Podman image %s ...", IMAGE)
     subprocess.run(
@@ -196,19 +217,26 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
     workspace_host.chmod(0o777)
 
     state = container_state(name)
+    stale = bool(state) and container_image_stale(name)
 
-    if state == "running":
-        log.info("  ✓ %-20s  running", name)
-        return
-
-    if state in ("exited", "created"):
+    if state and not stale:
+        if state == "running":
+            log.info("  ✓ %-20s  running", name)
+            return
+        # exited/created on the current image — just restart
         log.info("  ↺ %-20s  restarting (%s)...", name, state)
         r = subprocess.run(["podman", "start", name], capture_output=True, text=True)
         if r.returncode != 0:
             log.error("podman start %s failed:\n%s", name, r.stderr.strip())
         return
 
-    # No container — create it
+    if stale:
+        # The image was rebuilt (new instance.py/entrypoint.sh) → recreate.
+        # Otherwise podman start would bring up the old snapshot with the previous code.
+        log.info("  ⟳ %-20s  image updated → recreating (was %s)", name, state)
+        subprocess.run(["podman", "rm", "-f", name], capture_output=True, text=True)
+
+    # No container (or the stale one was removed) — create it
     log.info("  + %-20s  creating...", name)
 
     if not CLAUDE_AUTH_DIR.exists():
