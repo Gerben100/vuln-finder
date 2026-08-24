@@ -2,6 +2,10 @@
 
 Each finding is a folder `/app/findings/<short_id>/` of **5 files**.
 
+> The `session/` subfolder (transcript of the session that produced the finding: `session.log` +
+> raw `lead-*.jsonl`/`worker-*.jsonl`) is added automatically by `instance.py`
+> at session end — no need to create it manually.
+
 ## 1. `fuzztarget.c` (or `.cpp`)
 
 **This is not a test of one finding — it is a full fuzzing target for the subsystem.**
@@ -18,8 +22,8 @@ bug:
   reaches the found bug (the whole parser/protocol/API, not a single function from
   `code_location.txt`), — this way fuzzing of this target can find other bugs
   in the same code path, not just hitting the already-known one again.
-- Before marking the "verify by fuzzing" item (SKILL.md, methodology,
-  item 4) as done — actually run `fuzztarget.c` with a fuzzer for at least a few
+- Before marking the "fuzzing verification" item (SKILL.md, methodology,
+  item 5) as done — actually run `fuzztarget.c` with a fuzzer for at least a few
   minutes, not a single iteration. A target that exists only to once
   reach a known crash, doesn't meet this and isn't considered a fuzzing target.
 - `fuzztarget.c` — a research tool and a living artifact for future
