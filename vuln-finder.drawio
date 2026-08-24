@@ -1,0 +1,114 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="vuln-finder" id="yeAKBaRyV9ym5Wo99M-U">
+    <mxGraphModel dx="1664" dy="908" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" parent="1" vertex="1" value="vuln-finder — vulnerability-finding pipeline" style="text;html=1;align=left;verticalAlign=middle;fontSize=18;fontStyle=1;strokeColor=none;fillColor=none;">
+          <mxGeometry x="40" y="10" width="500" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- ── Lane stack ×N (back copies first) ─────────────── -->
+        <mxCell id="FR3" parent="1" vertex="1" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fbfbfb;strokeColor=#b3b3b3;dashed=1;">
+          <mxGeometry x="94" y="404" width="680" height="475" as="geometry" />
+        </mxCell>
+        <mxCell id="FR2" parent="1" vertex="1" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fbfbfb;strokeColor=#b3b3b3;dashed=1;">
+          <mxGeometry x="82" y="392" width="680" height="475" as="geometry" />
+        </mxCell>
+        <mxCell id="FR1" parent="1" vertex="1" value="Research of one subsystem" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;dashed=1;verticalAlign=top;align=left;fontStyle=2;fontColor=#9673a6;spacingLeft=8;spacingTop=6;">
+          <mxGeometry x="70" y="380" width="680" height="475" as="geometry" />
+        </mxCell>
+        <mxCell id="NLABEL" parent="1" vertex="1" value="× N subsystems&#10;in parallel" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontColor=#9673a6;strokeColor=none;fillColor=none;">
+          <mxGeometry x="605" y="348" width="150" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- ── Inputs ─────────────────────────────────────────── -->
+        <mxCell id="IN1" parent="1" vertex="1" value="Project list" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="60" y="60" width="170" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="IN2" parent="1" vertex="1" value="Attack surface" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="330" y="60" width="170" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="IN3" parent="1" vertex="1" value="Research memory" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="600" y="60" width="170" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ── Orchestrator + subsystem selection ──────────────────────── -->
+        <mxCell id="ORCH" parent="1" vertex="1" value="Orchestrator (lead AI)&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;spawns agents and runs the pipeline&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fillColor=#ffe6cc;strokeColor=#d79b00;">
+          <mxGeometry x="300" y="150" width="230" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="S1" parent="1" vertex="1" value="(1) Subsystem selection" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="300" y="270" width="230" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- ── (2) Analysis: static (left) + audit (center) ────────────── -->
+        <mxCell id="S2a" parent="1" vertex="1" value="TODO · (2.1) API request&lt;br&gt;to get static analysis" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#999999;dashed=1;">
+          <mxGeometry x="100" y="415" width="180" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="SV" parent="1" vertex="1" value="TODO · Svacer&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;external static analyzer (stable branches)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#999999;dashed=1;">
+          <mxGeometry x="100" y="490" width="180" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="S3" parent="1" vertex="1" value="TODO · (3) Novelty on master&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;static hits only&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#999999;dashed=1;">
+          <mxGeometry x="100" y="565" width="180" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="S2b" parent="1" vertex="1" value="(2.2) AI code audit&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;on master&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="325" y="415" width="180" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- ── Dynamics/confirmation (lane center x=405) ───────────── -->
+        <mxCell id="S4" parent="1" vertex="1" value="(4) Dynamic&lt;br&gt;reproduction (fuzzing)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="325" y="650" width="180" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="S5" parent="1" vertex="1" value="(5) ASAN log assessment" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="325" y="725" width="180" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="S6" parent="1" vertex="1" value="(6) Reproduction&lt;br&gt;from untrusted data" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="325" y="795" width="180" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- ── Adversarial check: thin full-height bracket + label ── -->
+        <mxCell id="ADV_BR" parent="1" vertex="1" value="" style="shape=curlyBracket;rounded=1;html=1;direction=west;strokeColor=#9673a6;fillColor=none;strokeWidth=2;">
+          <mxGeometry x="525" y="415" width="22" height="435" as="geometry" />
+        </mxCell>
+        <mxCell id="ADV_LBL" parent="1" vertex="1" value="Adversarial check&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;one agent for the whole subsystem process&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fillColor=#e1d5e7;strokeColor=#9673a6;">
+          <mxGeometry x="560" y="600" width="170" height="65" as="geometry" />
+        </mxCell>
+
+        <!-- ── Output (outside the stack) ─────────────────────────────────────── -->
+        <mxCell id="S7" parent="1" vertex="1" value="(7) Report generation" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
+          <mxGeometry x="325" y="945" width="180" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="S8" parent="1" vertex="1" value="(8) Triage" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
+          <mxGeometry x="340" y="1035" width="150" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ── Edges ──────────────────────────────────────────────────── -->
+        <mxCell id="e1" parent="1" edge="1" source="IN1" target="ORCH" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" parent="1" edge="1" source="IN2" target="ORCH" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" parent="1" edge="1" source="IN3" target="ORCH" value="context" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.8;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" parent="1" edge="1" source="ORCH" target="S1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" parent="1" edge="1" source="S1" target="S2a" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;dashed=1;strokeColor=#999999;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7" parent="1" edge="1" source="S1" target="S2b" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e8" parent="1" edge="1" source="S2a" target="SV" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;dashed=1;strokeColor=#999999;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" parent="1" edge="1" source="SV" target="S3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;dashed=1;strokeColor=#999999;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e10" parent="1" edge="1" source="S3" target="S4" value="new hit" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;dashed=1;strokeColor=#999999;fontColor=#999999;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e11" parent="1" edge="1" source="S2b" target="S4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e14" parent="1" edge="1" source="S4" target="S5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4sv" parent="1" edge="1" source="S4" target="SV" value="hands over&#10;fuzzing results" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=classic;strokeColor=#999999;fontColor=#999999;exitX=0;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="88" y="664" /><mxPoint x="88" y="519" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="e15" parent="1" edge="1" source="S5" target="S6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e17" parent="1" edge="1" source="S6" target="S7" value="findings from all subsystems" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e18" parent="1" edge="1" source="S7" target="S8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e20" parent="1" edge="1" source="S8" target="IN3" value="memory update" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=classic;strokeColor=#6c8ebf;fontColor=#6c8ebf;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="800" y="1060" /><mxPoint x="800" y="130" /></Array></mxGeometry>
+        </mxCell>
+
+        <mxCell id="TODONOTE" parent="1" vertex="1" value="grey dashed = not implemented (TODO): Svace branch" style="text;html=1;align=left;verticalAlign=middle;fontStyle=2;fontColor=#999999;strokeColor=none;fillColor=none;">
+          <mxGeometry x="88" y="626" width="240" height="24" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
