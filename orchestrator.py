@@ -23,6 +23,13 @@ CONTAINER_PREFIX = "cfuzz"
 MEMORY_GB = 4
 CPUS = 2
 
+# Metric of the agents' context usage (written to progress.md inside the container).
+# Edit here (or set env before launching the orchestrator) — it applies to all containers.
+CONTEXT_METRIC_INTERVAL = int(os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"))  # sec, once an hour
+# Model window: for claude-sonnet-4-6 (CLAUDE_MODEL default) it's 1M tokens.
+# Change it if you switch the model (e.g. Haiku 4.5 = 200000).
+CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "1000000"))                 # model window, tokens
+
 QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
 DEPS_DIR = BASE_DIR / "deps"
 SKILLS_DIR = BASE_DIR / "skills"
@@ -38,8 +45,18 @@ log = logging.getLogger("orchestrator")
 
 
 # ─── Parsing list ─────────────────────────────────────────────────────────────
-def parse_active_projects() -> list[str]:
-    projects: list[str] = []
+DEFAULT_PARALLELISM = 1
+
+
+def parse_active_projects() -> list[tuple[str, int]]:
+    """Lines of the format ``status:name[:N]``.
+
+    N — how many apprentice subsystems the lead (fuzz-lead) runs in parallel for this
+    project (passed into the container via env SUBSYSTEM_PARALLELISM; the lead itself
+    spawns that many sub-agents). Missing or broken → 1.
+    Returns a list of ``(name, parallelism)`` for active projects.
+    """
+    projects: list[tuple[str, int]] = []
     with open(LIST_FILE) as f:
         for raw in f:
             line = raw.strip()
@@ -47,9 +64,18 @@ def parse_active_projects() -> list[str]:
                 continue
             if ":" not in line:
                 continue
-            status, _, name = line.partition(":")
-            if status.strip() == "active" and name.strip():
-                projects.append(name.strip())
+            parts = [p.strip() for p in line.split(":")]
+            status = parts[0]
+            name = parts[1] if len(parts) > 1 else ""
+            if status != "active" or not name:
+                continue
+            parallelism = DEFAULT_PARALLELISM
+            if len(parts) > 2 and parts[2]:
+                try:
+                    parallelism = max(1, int(parts[2]))
+                except ValueError:
+                    log.warning("list: broken N for %s (%r) → %d", name, parts[2], DEFAULT_PARALLELISM)
+            projects.append((name, parallelism))
     return projects
 
 
@@ -86,7 +112,7 @@ def build_image() -> None:
     )
 
 
-def _install_quadlet(name: str, project: str) -> None:
+def _install_quadlet(name: str, project: str, parallelism: int = DEFAULT_PARALLELISM) -> None:
     """
     Creates a Podman Quadlet .container file in ~/.config/containers/systemd/.
     Containers are started manually (no WantedBy) and do not restart automatically.
@@ -138,6 +164,9 @@ Volume={CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z
 
 # Environment
 Environment=PROJECT_NAME={project}
+Environment=SUBSYSTEM_PARALLELISM={parallelism}
+Environment=CONTEXT_METRIC_INTERVAL={CONTEXT_METRIC_INTERVAL}
+Environment=CONTEXT_WINDOW={CONTEXT_WINDOW}
 
 [Service]
 Restart=no
@@ -154,7 +183,7 @@ CPUQuota={CPUS * 100}%
     log.info("  Quadlet %s installed", qfile.name)
 
 
-def ensure_container(project: str) -> None:
+def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> None:
     name = container_name(project)
     findings_host = FINDINGS_DIR / project
     log_host = LOG_DIR / project
@@ -211,6 +240,9 @@ def ensure_container(project: str) -> None:
         *(["-v", f"{deps_file}:/app/deps.list:ro,z"] if deps_file.exists() else []),
         # ── Env ────────────────────────────────────────────────────────
         "-e", f"PROJECT_NAME={project}",
+        "-e", f"SUBSYSTEM_PARALLELISM={parallelism}",
+        "-e", f"CONTEXT_METRIC_INTERVAL={CONTEXT_METRIC_INTERVAL}",
+        "-e", f"CONTEXT_WINDOW={CONTEXT_WINDOW}",
         IMAGE,
     ]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -220,7 +252,7 @@ def ensure_container(project: str) -> None:
     log.info("  ✓ %-20s  created & started", name)
 
     # Quadlet: autostart after reboot via a systemd user service
-    _install_quadlet(name, project)
+    _install_quadlet(name, project, parallelism)
 
 
 # ─── Findings monitoring ──────────────────────────────────────────────────────
@@ -323,11 +355,13 @@ def main() -> None:
             if not projects:
                 log.warning("No active projects in list file")
             else:
-                log.info("Active projects: %s", projects)
-                for project in projects:
-                    ensure_container(project)
-                report_findings(projects)
-                report_session_health(projects)
+                names = [name for name, _ in projects]
+                log.info("Active projects: %s",
+                         ", ".join(f"{n}×{p}" for n, p in projects))
+                for name, parallelism in projects:
+                    ensure_container(name, parallelism)
+                report_findings(names)
+                report_session_health(names)
                 generate_report()
         except KeyboardInterrupt:
             log.info("Interrupted, shutting down.")
