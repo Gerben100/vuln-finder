@@ -39,13 +39,17 @@ for f in settings.json settings.local.json; do
     [ -f "/app/claude-auth/$f" ] && cp "/app/claude-auth/$f" "/app/workspace/.claude/$f" && chmod 644 "/app/workspace/.claude/$f" || true
 done
 
-# Skills (audit methodology) from the read-only mount → into workspace/.claude/skills,
-# from where Claude Code picks them up (HOME=/app/workspace). Rebuilt on
-# each container start, so editing skills on the host = podman restart.
+# Skills (fuzz-lead/fuzz-worker/fix-findings) from the read-only mount → into
+# workspace/.claude/skills, from which the single claude process of the lead
+# (HOME=/app/workspace) picks them up. Rebuilt on every start
+# of the container, so editing skills on the host = podman restart.
 if [ -d /app/skills ]; then
+    # rm before cp: the workspace is persistent, and cp -a does not remove vanished skills —
+    # otherwise ones deleted on the host (fuzz-audit, verify-findings) would remain in the container.
+    rm -rf /app/workspace/.claude/skills
     mkdir -p /app/workspace/.claude/skills
     cp -a /app/skills/. /app/workspace/.claude/skills/
-    echo "[entrypoint] Skills copied to workspace."
+    echo "[entrypoint] Skills synced to workspace."
 fi
 
 chown -R 1000:1000 /app/workspace/.claude 2>/dev/null || true
