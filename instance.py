@@ -5,6 +5,7 @@ Runs Claude Code sessions of 8 hours each, then kills and restarts them.
 """
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,10 +18,23 @@ PROJECT = os.environ.get("PROJECT_NAME", "unknown")
 SESSION_HOURS = 8
 SESSION_SECS = SESSION_HOURS * 3600
 RESTART_PAUSE = 60  # base pause between sessions
-# CLAUDE_MODE: fuzz (default) | verify | fix
+# CLAUDE_MODE: fuzz (default) | fix
 CLAUDE_MODE = os.environ.get("CLAUDE_MODE", "fuzz")
 # Model for sessions in the container (overridden by env CLAUDE_MODEL)
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
+# How many apprentice subsystems the LEAD runs in parallel. The orchestrator takes the number
+# from list (active:name:N) and passes the env SUBSYSTEM_PARALLELISM. The container
+# brings up ONE process — the lead (the fuzz-lead skill); it spawns the apprentices itself
+# with sub-agents (the Agent tool) within its own session, reading this number from env.
+# instance.py doesn't use it for the process count — it only logs it.
+PARALLELISM = max(1, int(os.environ.get("SUBSYSTEM_PARALLELISM", "1")))
+# Size of the model's context window (tokens) — for showing context usage.
+# claude-sonnet-4-6 (CLAUDE_MODEL default) = 1M tokens; overridden by env
+# CONTEXT_WINDOW (e.g. Haiku 4.5 = 200000). The orchestrator passes it through.
+CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "1000000"))
+# How often to update the context-usage block in progress.md (seconds).
+# Default once an hour; overridden by env CONTEXT_METRIC_INTERVAL.
+CONTEXT_METRIC_INTERVAL = int(os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"))
 
 # ─── Session health diagnostics ──────────────────────────────────────────────
 # A session shorter than the threshold is almost certainly not work but an instant failure (stale
@@ -57,27 +71,40 @@ WORKSPACE_DIR = Path("/app/workspace")
 # the orchestrator and a human instantly see "the container only spawns short failures".
 HEALTH_LOG = LOGS_DIR / "session_health.log"
 
+# Stop signal and registry of child process groups — so that on SIGTERM we can cleanly
+# kill the lead's claude process cleanly, rather than orphan it until a SIGKILL from podman.
+STOP = threading.Event()
+_CHILD_PGIDS: set[int] = set()
+_CHILD_LOCK = threading.Lock()
+
 # ─── Mode prompts ───────────────────────────────────────────────────────────
 # The methodology is moved into Claude Code skills (/app/workspace/.claude/skills,
 # mounted from hantis-ai/skills). Here — only entry points.
-#   fuzz   : /loop + fuzz-audit skill    (endless search within the session)
-#   verify : verify-findings skill       (one-shot)
-#   fix    : fix-findings skill          (one-shot)
-CLAUDE_FUZZ = "/loop /fuzz-audit {project}"
-CLAUDE_VERIFY = "/verify-findings {project}"
+#   fuzz : fuzz-lead skill — the LEAD; it spawns apprentice sub-agents itself
+#          (fuzz-worker) according to the env SUBSYSTEM_PARALLELISM count.
+#   fix  : fix-findings skill — one-shot.
+# Adversarial check of candidates — at the lead (built into fuzz-lead).
+# WITHOUT /loop: /loop (dynamic self-pacing) ends the turn in order to schedule
+# wakeup, and cuts off a still-running synchronous apprentice sub-agent. Therefore
+# the lead does one batch of subsystems per session, and continuity is provided by the session loop
+# instance.py (the next session continues from progress.md).
+CLAUDE_FUZZ = "/fuzz-lead {project}"
 CLAUDE_FIX = "/fix-findings {project}"
 
 
 def build_prompt(project: str) -> str:
-    if CLAUDE_MODE == "verify":
-        return CLAUDE_VERIFY.format(project=project)
     if CLAUDE_MODE == "fix":
         return CLAUDE_FIX.format(project=project)
     return CLAUDE_FUZZ.format(project=project)
 
 
 def _find_session_jsonl(created_after: float) -> Path | None:
-    """Finds the session.jsonl created after created_after (unix timestamp)."""
+    """Finds the lead's session.jsonl created after created_after.
+
+    There is one claude process in the container (the lead, HOME=/app/workspace), the apprentices' logs
+    it writes to the `subagents/` subdirectory — we skip it so the tailer takes the lead
+    log, not the sub-agent one.
+    """
     projects_dir = WORKSPACE_DIR / ".claude" / "projects"
     if not projects_dir.exists():
         return None
@@ -92,55 +119,159 @@ def _find_session_jsonl(created_after: float) -> Path | None:
     return candidates[0] if candidates else None
 
 
+def _emit_jsonl_line(d: dict, prefix: str, log_file: "IO") -> None:
+    """Formats a single session.jsonl entry into a readable log line(s)."""
+    if d.get("type") != "assistant":
+        return
+    for block in d.get("message", {}).get("content", []):
+        if not isinstance(block, dict):
+            continue
+        bt = block.get("type")
+        if bt == "text" and block.get("text", "").strip():
+            log_file.write(f"{prefix}[claude] {block['text']}\n")
+        elif bt == "tool_use":
+            name = block.get("name", "")
+            inp = block.get("input", {})
+            if name == "Bash":
+                log_file.write(f"{prefix}[bash] {inp.get('command','')[:200]}\n")
+            elif name in ("Write", "Edit"):
+                log_file.write(f"{prefix}[write] {inp.get('file_path','')}\n")
+            elif name == "Agent":
+                log_file.write(f"{prefix}[agent] {inp.get('description','')[:100]}\n")
+    log_file.flush()
+
+
+def _ctx_total(usage: dict) -> int:
+    """How many tokens actually went into context on this turn = the whole sent
+    prompt: new + read from cache + freshly cached."""
+    return (usage.get("input_tokens", 0)
+            + usage.get("cache_read_input_tokens", 0)
+            + usage.get("cache_creation_input_tokens", 0))
+
+
+_CTX_MARK_START = "<!-- ctx-metrics:start -->"
+_CTX_MARK_END = "<!-- ctx-metrics:end -->"
+_CTX_TS_FILE = LOGS_DIR / ".ctx_metric_ts"
+
+
+def _ctx_metric_due(now: float) -> bool:
+    """True if it's time to update the metric (>= interval elapsed since last time).
+    We store the timestamp in a file — throttling survives short sessions."""
+    try:
+        last = float(_CTX_TS_FILE.read_text().strip())
+    except (OSError, ValueError):
+        last = 0.0
+    return (now - last) >= CONTEXT_METRIC_INTERVAL
+
+
+def _update_progress_metrics(ctx_tokens: dict) -> None:
+    """Updates the «Context load» block in the lead's progress.md (lead +
+    researchers). Edits only its own block between the markers, doesn't touch the rest;
+    writes atomically (tmp + replace). A race with the lead's write is unlikely with
+    hourly interval."""
+    if not ctx_tokens:
+        return
+    win_k = CONTEXT_WINDOW // 1000
+
+    def row(label: str, disp: str) -> str | None:
+        t = ctx_tokens.get(label)
+        if t is None:
+            return None
+        pct = int(t * 100 / CONTEXT_WINDOW) if CONTEXT_WINDOW else 0
+        return f"| {disp} | {t/1000:.1f}k / {win_k}k | {pct}% |"
+
+    rows = []
+    r = row("lead", "lead")
+    if r:
+        rows.append(r)
+    for lbl in sorted(l for l in ctx_tokens if l != "lead"):
+        rows.append(row(lbl, f"researcher {lbl.split()[-1]}"))
+
+    block = "\n".join([
+        _CTX_MARK_START,
+        "## Context load",
+        f"_updated: {datetime.now().strftime('%Y-%m-%d %H:%M')} · model "
+        f"{CLAUDE_MODEL} · window {win_k}k · period {CONTEXT_METRIC_INTERVAL//60} min_",
+        "",
+        "| Agent | Context | % window |",
+        "|---|---|---|",
+        *rows,
+        _CTX_MARK_END,
+    ])
+
+    progress = WORKSPACE_DIR / "progress.md"
+    try:
+        cur = progress.read_text(errors="replace") if progress.exists() else ""
+    except OSError:
+        cur = ""
+    i, j = cur.find(_CTX_MARK_START), cur.find(_CTX_MARK_END)
+    if i != -1 and j != -1 and j > i:
+        new = cur[:i] + block + cur[j + len(_CTX_MARK_END):]
+    else:
+        new = (cur.rstrip() + "\n\n" if cur.strip() else "") + block + "\n"
+    try:
+        tmp = progress.with_name("progress.md.tmp")
+        tmp.write_text(new)
+        tmp.replace(progress)
+        _CTX_TS_FILE.write_text(str(time.time()))
+    except OSError:
+        pass
+
+
 def _session_tailer(log_file: "IO", stop_event: threading.Event, session_start: float) -> None:
-    """Reads session.jsonl and writes a readable log while the session is active."""
-    jsonl_path: Path | None = None
-    pos = 0
+    """Writes a readable session log, tailing AT ONCE the lead session and all sub-agent ones
+    (apprentices). Apprentice lines come with the prefix ``[worker N]``. In parallel it accumulates
+    each agent's context load and once every CONTEXT_METRIC_INTERVAL writes it
+    as a block in progress.md."""
+    projects_dir = WORKSPACE_DIR / ".claude" / "projects"
+    positions: dict[Path, int] = {}     # jsonl → read position
+    worker_no: dict[Path, int] = {}     # sub-agent jsonl → apprentice number
+    ctx_tokens: dict[str, int] = {}     # agent → last context load
 
     while not stop_event.is_set():
-        # We wait for the jsonl file created in the current session to appear
-        if jsonl_path is None:
-            jsonl_path = _find_session_jsonl(session_start)
-            if jsonl_path is None:
-                time.sleep(2)
-                continue
-
         try:
-            with open(jsonl_path) as jf:
-                jf.seek(pos)
-                for line in jf:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        d = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-
-                    t = d.get("type", "")
-                    # Text from Claude
-                    if t == "assistant":
-                        msg = d.get("message", {})
-                        for block in msg.get("content", []):
-                            if isinstance(block, dict):
-                                if block.get("type") == "text" and block["text"].strip():
-                                    log_file.write(f"[claude] {block['text']}\n")
-                                    log_file.flush()
-                                elif block.get("type") == "tool_use":
-                                    name = block.get("name", "")
-                                    inp = block.get("input", {})
-                                    if name == "Bash":
-                                        cmd = inp.get("command", "")[:200]
-                                        log_file.write(f"[bash] {cmd}\n")
-                                    elif name in ("Write", "Edit"):
-                                        log_file.write(f"[write] {inp.get('file_path','')}\n")
-                                    elif name == "Agent":
-                                        log_file.write(f"[agent] {inp.get('description','')[:100]}\n")
-                                    log_file.flush()
-                pos = jf.tell()
+            files = sorted(
+                (p for p in projects_dir.rglob("*.jsonl") if p.stat().st_ctime >= session_start),
+                key=lambda p: p.stat().st_ctime,
+            ) if projects_dir.exists() else []
         except OSError:
-            pass
+            files = []
 
+        for p in files:
+            if "subagents" in str(p):
+                if p not in worker_no:
+                    worker_no[p] = len(worker_no) + 1
+                label = f"worker {worker_no[p]}"
+                prefix = f"[{label}] "
+            else:
+                label = "lead"
+                prefix = ""
+            try:
+                with open(p) as jf:
+                    jf.seek(positions.get(p, 0))
+                    for line in jf:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            d = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        _emit_jsonl_line(d, prefix, log_file)
+                        # context load from the assistant response usage
+                        msg = d.get("message")
+                        if (d.get("type") == "assistant" and isinstance(msg, dict)
+                                and isinstance(msg.get("usage"), dict)):
+                            total = _ctx_total(msg["usage"])
+                            if total > 0:
+                                ctx_tokens[label] = total
+                    positions[p] = jf.tell()
+            except OSError:
+                pass
+
+        # Once an hour (or CONTEXT_METRIC_INTERVAL) we update the metric in progress.md.
+        if ctx_tokens and _ctx_metric_due(time.time()):
+            _update_progress_metrics(ctx_tokens)
         time.sleep(1)
 
 
@@ -185,6 +316,47 @@ def _tail_file(path: Path, n: int = 4000) -> str:
         return ""
 
 
+def _attach_session_to_findings(session_start: float, readable_log: Path) -> int:
+    """Places the session transcript into the folders of findings created/modified in this session,
+    so the finding is self-contained with its rationale (lead + apprentices). In
+    ``<finding>/session/`` the readable log and raw jsonl (lead + sub-agents) are copied.
+    Returns the number of findings the session was attached to."""
+    try:
+        new_findings = [d for d in FINDINGS_DIR.iterdir()
+                        if d.is_dir() and d.stat().st_mtime >= session_start - 5]
+    except OSError:
+        return 0
+    if not new_findings:
+        return 0
+
+    # Take PRECISELY this session's jsonl: the lead + its sub-agents. Don't scan the whole
+    # projects/ by ctime — there are thousands of old sessions from the persistent workspace there.
+    raw: list[tuple[str, Path]] = []
+    main = _find_session_jsonl(session_start)
+    if main is not None:
+        raw.append(("lead", main))
+        subdir = main.parent / main.stem / "subagents"
+        if subdir.is_dir():
+            try:
+                raw += [("worker", p) for p in sorted(subdir.glob("*.jsonl"))]
+            except OSError:
+                pass
+
+    attached = 0
+    for f in new_findings:
+        sd = f / "session"
+        try:
+            sd.mkdir(exist_ok=True)
+            if readable_log.exists():
+                shutil.copy2(readable_log, sd / "session.log")
+            for tag, p in raw:
+                shutil.copy2(p, sd / f"{tag}-{p.stem}.jsonl")
+            attached += 1
+        except OSError:
+            pass
+    return attached
+
+
 def run_session(session_num: int) -> dict:
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     log_path = LOGS_DIR / f"{ts}_session{session_num:03d}.log"
@@ -205,6 +377,8 @@ def run_session(session_num: int) -> dict:
         **os.environ,
         "HOME": str(WORKSPACE_DIR),
         "CLAUDE_SKIP_AUTO_UPDATE": "1",
+        # SUBSYSTEM_PARALLELISM is already in os.environ — the lead (fuzz-lead) reads it
+        # itself and spawns that many apprentice sub-agents.
     }
 
     cmd = [
@@ -217,6 +391,7 @@ def run_session(session_num: int) -> dict:
     session_start = time.time()
     rc = None
     ended = "unknown"
+    pgid = None
 
     with open(log_path, "w") as log, \
          open(stderr_path, "w") as ferr, \
@@ -236,10 +411,20 @@ def run_session(session_num: int) -> dict:
             env=env,
             preexec_fn=os.setsid,
         )
+        try:
+            pgid = os.getpgid(proc.pid)
+            with _CHILD_LOCK:
+                _CHILD_PGIDS.add(pgid)
+        except OSError:
+            pgid = None
 
         # Background thread: converts session.jsonl → readable log
         stop_tailer = threading.Event()
-        tailer = threading.Thread(target=_session_tailer, args=(log, stop_tailer, session_start), daemon=True)
+        tailer = threading.Thread(
+            target=_session_tailer,
+            args=(log, stop_tailer, session_start),
+            daemon=True,
+        )
         tailer.start()
 
         try:
@@ -257,6 +442,10 @@ def run_session(session_num: int) -> dict:
         stop_tailer.set()
         tailer.join(timeout=3)
         log.write(f"\n[session ended: {ended} rc={rc} at {datetime.now().isoformat()}]\n")
+
+    if pgid is not None:
+        with _CHILD_LOCK:
+            _CHILD_PGIDS.discard(pgid)
 
     duration = time.time() - session_start
 
@@ -309,6 +498,12 @@ def run_session(session_num: int) -> dict:
             except OSError:
                 pass
 
+    # Export: attach the transcript to this session's findings (lead + apprentices),
+    # so each finding is self-contained with its rationale.
+    attached = _attach_session_to_findings(session_start, log_path)
+    if attached:
+        print(f"    ↳ session attached to {attached} finding(s)", flush=True)
+
     return {
         "outcome": outcome, "cause": cause, "duration": duration, "rc": rc,
         "jsonl_size": jsonl_size, "stderr_path": str(stderr_path),
@@ -318,19 +513,25 @@ def run_session(session_num: int) -> dict:
 
 def _sigterm_handler(signum, frame):
     print("[*] SIGTERM received, shutting down.", flush=True)
-    sys.exit(0)
+    STOP.set()
+    # Kill the running claude process (by process-group) so it doesn't get orphaned
+    # before SIGKILL from podman.
+    with _CHILD_LOCK:
+        pgids = list(_CHILD_PGIDS)
+    for pg in pgids:
+        try:
+            os.killpg(pg, signal.SIGTERM)
+        except OSError:
+            pass
 
 
-def main() -> None:
-    signal.signal(signal.SIGTERM, _sigterm_handler)
-    if CLAUDE_MODE in ("verify", "fix"):
-        print(f"[*] One-shot mode ({CLAUDE_MODE}) | project={PROJECT}", flush=True)
-        run_session(1)
-        return
-    print(f"[*] Claude-Fuzz instance starting | project={PROJECT}", flush=True)
+def _fuzz_loop() -> None:
+    """Infinite loop of the lead: session → classification → backoff → pause.
+    Parallelism across subsystems is done by the lead (fuzz-lead) itself with sub-agents inside
+    session, so here it's one process, not N."""
     session = 1
     consecutive_fail = 0
-    while True:
+    while not STOP.is_set():
         info = run_session(session)
         session += 1
 
@@ -354,8 +555,22 @@ def main() -> None:
                   f"in a row, cause={info['cause']}. Seems it can't work "
                   f"(quota/creds/model) — intervention needed.", flush=True)
 
-        print(f"[*] Pause {pause}s before next session...", flush=True)
-        time.sleep(pause)
+        if STOP.is_set():
+            break
+        print(f"[*] pause {pause}s before next session...", flush=True)
+        STOP.wait(pause)   # interruptible pause — on SIGTERM we exit immediately
+
+
+def main() -> None:
+    signal.signal(signal.SIGTERM, _sigterm_handler)
+    if CLAUDE_MODE == "fix":
+        print(f"[*] One-shot mode ({CLAUDE_MODE}) | project={PROJECT}", flush=True)
+        run_session(1)
+        return
+
+    print(f"[*] Claude-Fuzz instance starting | project={PROJECT} | "
+          f"lead runs up to {PARALLELISM} apprentice subsystems in parallel", flush=True)
+    _fuzz_loop()
 
 
 if __name__ == "__main__":
