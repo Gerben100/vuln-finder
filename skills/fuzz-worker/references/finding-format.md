@@ -52,6 +52,9 @@ ASAN/UBSAN/sanitizer output when running the repro. `asan.log` MUST be readable:
 - Keep in `asan.log` the essentials (the error, its type, the symbolized stack, the lines
   of the source). The bulky shadow bytes dump may be omitted.
 - If the bug did NOT reproduce — instead of a crash log write `NOT_REPRODUCED: <reason>`.
+- For `INFO` findings (a real spot, but not exploitable) there is no crash by
+  definition — write `NOT_REPRODUCED: <why it's not exploitable>` (which guard
+  catches, why the read is in bounds, why it's correctness-not-security).
 
 ## 4. `code_location.txt`
 
@@ -60,9 +63,10 @@ ASAN/UBSAN/sanitizer output when running the repro. `asan.log` MUST be readable:
 
 ## 5. `description.md`
 
-Severity (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`), **threat model**, component, description, and
-recommendation. Write the severity line as `Severity: HIGH` — the report computes from it
-statistics. Set severity per the threat model (who the attacker is and what they control —
-data or code), not by the fact of the crash; self-inflicted crashes — no higher than `LOW` (see
-the «Severity assessment» section in SKILL.md). Skeleton — in
-[../templates/description.md](../templates/description.md).
+Severity (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`/`INFO`), **threat model**, component,
+description and recommendation. Write the severity line as `Severity: HIGH` — the report uses it
+computes statistics. Set severity per the threat model (who the attacker is and what
+controls — data or code), not by the fact of the crash; self-inflicted crashes — no higher than
+`LOW`; a real but non-exploitable spot — `INFO` (see the «Severity scoring» section
+in SKILL.md). For `INFO` the section **«why NOT exploitable»** is mandatory. Skeleton —
+in [../templates/description.md](../templates/description.md).

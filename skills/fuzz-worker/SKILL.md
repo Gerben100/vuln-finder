@@ -41,10 +41,11 @@ judges.
    recursion/…). **Don't jump straight to fuzzing** — first find the suspicious spot
    with the audit.
 3. **Novelty and documentation check (quick filter).** Do not prepare a candidate if
-   the bug is clearly already fixed on HEAD (`git log`/`blame` of the spot, `CHANGES`/`NEWS`) or
-   behavior is **documented** by upstream as expected/unverifiable (`doc/`,
-   man, specification, security policy). The final novelty check and dedup
-   will be done by the lead — but don't drag in the obviously dead/documented ones.
+   the bug is clearly already **fixed on HEAD** (`git log`/`blame` of the spot, `CHANGES`/`NEWS`) —
+   it's not in the code. But if the spot in the code does exist, yet the behavior is **documented**
+   by upstream as expected — that's no reason to stay silent: write up an `INFO` candidate with
+   a note that it is documented (see the section on `INFO` below). The final
+   the novelty check and dedup will be done by the lead.
 4. **Sanitizer confirmation.** Confirm the **hypothesis** on the REAL upstream code:
    assemble the real path and drive it to trigger under ASAN/UBSAN — without pseudo-tests
    and mock wrappers. If the sanitizer is impractically slow at the required input size —
@@ -65,7 +66,11 @@ judges.
 8. **You prepare the candidate.** Place 5 files in `/app/workspace/candidates/<subsystem>/`
    (the same format as a finding — `finding-format.md`) and return to the lead the path +
    a brief summary: subsystem, essence, severity, reproducibility. Found several —
-   a separate folder for each. Found nothing — return «nothing + notes».
+   a separate folder for each. **A real but non-exploitable spot is also
+   a candidate (`INFO`), not «nothing»** (see the section on severity). Return «nothing +
+   notes» only if there is no observation (`file:line`) at all — and specify the **depth
+   of the audit** (what is covered, the fuzzing budget, HEAD, confidence): from it the lead will decide
+   close or deepen later.
 
 **Filing into `/app/findings/` is NOT your job.** You put the draft into
 `candidates/`; the lead moves and approves it after adversarial verification.
@@ -76,12 +81,28 @@ judges.
   a less-privileged party) that the program handles normally.
 - **Self-inflicted crashes are usually NOT a vulnerability.** If the victim must itself
   write/run malicious code/script/config (the attacker controls the CODE, and
-  not data) — `LOW` or don't prepare it at all.
+  not data) — `LOW` or `INFO`.
 - Calibration: RCE/memory corruption on attacker data → `HIGH`/`CRITICAL`;
   a crash/DoS on untrusted data → `MEDIUM`; requires nontrivial local access
   → `LOW`. In `description.md` **explicitly describe the threat model**: who the attacker is, what
   controls (data or code), by what path the input reaches. No threat model —
   severity no higher than `LOW`.
+
+### `INFO` — a real spot, but not exploitable: write it up, don't discard it
+
+Found a specific spot **in upstream code** (`file:line` + reachable path), but on
+the check it turned out not exploitable — still file the candidate with `INFO`
+(previously this was written off into notes and disappeared from the report). It's `INFO` when:
+overflow/OOB is covered by a guard (`MaxAllocSize`, `-fwrapv`) and gives a clean `ERROR`;
+a correctness problem, not security; the OOB stays within the chunk's bounds; the behavior
+documented by upstream.
+
+For `INFO`: `asan.log` = `NOT_REPRODUCED: <why not exploitable>`, and in
+`description.md` — the «why NOT exploitable» section. The other files as usual.
+
+**Not a finding** (do not file): the crash is an artifact of your wrapper, not of upstream
+(`longjmp` on an error code, a bug in `fuzztarget.c`/the driver) — **fix the wrapper**;
+speculation without `file:line`; the bug is already **fixed on HEAD**.
 
 ## What you REMEMBER (apprentice's memory)
 

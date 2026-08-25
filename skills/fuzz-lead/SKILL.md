@@ -39,6 +39,16 @@ The apprentice finds — you judge.
      move on to a new one. Skipping an interrupted one is not allowed.
    - Then top up with new **uncovered** priority subsystems (they reach up to
      untrusted data), up to a total of `N`.
+   - **All listed subsystems are closed — that is NOT «audit complete».** The map
+     is finite and written at the start, while the project is alive — closing is not forever. No
+     interrupted and uncovered targets — take work down the ladder (first non-empty):
+     1. **Expand the map.** Find areas parsing untrusted input that are not yet
+        not in `security-policy.md`, add them there and hand them out.
+     2. **Reaudit by HEAD.** A closed subsystem in whose paths, after closing,
+        new commits appeared — a target again (store the closing commit in `progress.md`).
+     3. **Dig into thinly closed ones.** One closed on weak grounds (little coverage/
+        fuzzing) reopen with a larger budget.
+     The audit is not «done» while the ladder yields targets.
 3. **You spawn apprentices — synchronously, in a single turn.** For each selected
    subsystem invoke the `Agent` tool. For `N` apprentices to work in parallel,
    **make all `N` `Agent` calls in ONE message** (several tool_calls at once)
@@ -67,17 +77,27 @@ The apprentice finds — you judge.
    known/fixed (CVE, tracker, upstream patches).
 7. **You decide and file.** A candidate that survived verification and is not a duplicate, move
    in `/app/findings/<SHORT_ID>/` (format — 5 files, as the apprentice made them).
-   The one that failed — don't write it up, record the reason in `progress.md`.
+   - **Not exploitable, but a real spot in upstream code → `INFO`, not
+     discard.** An exploitability failure (guard catches, correctness-not-security,
+     OOB within bounds, documented) with a real `code_location` — move it to
+     `/app/findings/` with `Severity: INFO` and a section «why it is NOT exploitable».
+   - **Discard (not a finding):** a crash that is an artifact of the apprentice's wrapper/driver, not
+     of upstream (harness bug); duplicate of a filed finding/CVE; fixed on HEAD;
+     speculation without `file:line`. The reason — in `progress.md`.
 8. **You update memory** (see below). One session = one batch of subsystems: when
    the candidates of this batch are processed and memory is written — **finish the work**.
    The next batch will be taken by a new session (instance.py will bring it up) — it will read
    `progress.md` and will continue from where you left off. **Don't use `/loop`.**
+   - **Ending the session ≠ finishing the audit.** Write «no targets» only after going through
+     the ladder of step 2; then record in `progress.md` that it's checked at each
+     steps — otherwise the next session will repeat the idle «everything closed».
 
 ## What you REMEMBER (lead's memory)
 
 - `/app/workspace/security-policy.md` — **attack surface map**: subsystems,
-  trust boundaries, priority, what upstream does/doesn't consider a vulnerability. A living
-  a document — extend it as your understanding grows.
+  trust boundaries, priority, what upstream does/doesn't consider a vulnerability. **A growing
+  a document, not a one-off list** — the starting set is incomplete, extend it (the ladder,
+  step 2). For closed ones keep the closing commit and the confidence — reaudit/deepening is based on them.
 - `/app/workspace/progress.md` — **journal**: which subsystems were dispatched and to whom,
   the verdicts of the adversarial review, what was filed, what was rejected and why (so
   not to run apprentices over the same thing).
@@ -89,9 +109,10 @@ mandatory before ending the session — the next session continues from them.
 ## Severity and threat model
 
 You approve the final severity by the threat model and the upstream security policy, not
-by the fact of the crash (details — in the `fuzz-worker` skill, section «Severity assessment», and in
-the adversarial-check checklist). Self-inflicted — no higher than `LOW`;
-behavior documented by upstream — not a finding.
+by the fact of the crash (details — in the `fuzz-worker` skill and in the adversarial
+the check). Scale: `CRITICAL`/`HIGH`/`MEDIUM`/`LOW`/`INFO`. Self-inflicted — no higher than
+`LOW`. A real but non-exploitable spot **in upstream code** — `INFO`,
+is filed. A fuzzing-wrapper artifact (a crash in the driver, not in upstream) — not a finding.
 
 ## Language
 

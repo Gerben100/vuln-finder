@@ -4,8 +4,10 @@ The verification is performed **over the entire subsystem process** (audit → c
 by a sanitizer → fuzzing check → threat model), not for a single step. The **lead** (`fuzz-lead`) conducts it over
 candidate that the apprentice returned — yourself in the skeptic role or with a separate
 with a skeptic sub-agent via the `Agent` tool («try to prove that this
-the candidate is false»). The skeptic's goal is to **disprove**; what reaches `/app/findings/` is
-only what survived the check.
+the candidate is false»). The skeptic's goal is to **disprove exploitability**. What survives
+the check is filed per the threat model; a real but not exploitable spot —
+is filed as `INFO` (see «Verdict»); only a duplicate is discarded entirely,
+fixed on HEAD and pure speculation.
 
 Run the verification on the candidate from `/app/workspace/candidates/<subsystem>/`
 **before** moving it into `/app/findings/<id>/`. By default treat the candidate as false,
@@ -35,7 +37,7 @@ until the skeptic is convinced otherwise on all the points below.
 - Set according to the threat model and upstream security policy
   (`/app/workspace/security-policy.md`), not on the fact of a crash.
 - Self-inflicted and "requires nontrivial local access" — not above `LOW`.
-- Behavior documented by upstream — not a finding at all (record the cross-check with
+- Behavior documented by upstream — not above `INFO` (record the cross-check with
   with the documentation, the apprentice does in `fuzz-worker`; re-check if in doubt).
 
 **(d) Novelty and non-duplicate.**
@@ -46,7 +48,12 @@ until the skeptic is convinced otherwise on all the points below.
 
 ## Verdict
 
-- Survived all items → move the candidate into `/app/findings/<SHORT_ID>/`.
-- Failed any item → **do not file**; record the reason in `progress.md`
-  of rejection (what exactly wasn't confirmed), so as not to run apprentices over this
-  subsystem again.
+- Survived all items → `/app/findings/<SHORT_ID>/` with severity per the threat model
+  (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`).
+- Exploitability failure (b)/(c), but the spot is real in the **upstream code** (item (d)
+  confirmed a live `file:line`; a guard catches / correctness-not-security / OOB in
+  bounds / documented) → file it with `Severity: INFO`, `asan.log` =
+  `NOT_REPRODUCED: <reason>`, in `description.md` — «why it is NOT exploitable».
+- Discard: the crash is an artifact of the apprentice's wrapper/driver, not of upstream (crashes
+  harness, not the project's code); a duplicate of a filed finding/CVE; fixed on HEAD;
+  speculation without `file:line`. The reason — in `progress.md`.
