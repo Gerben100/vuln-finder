@@ -15,6 +15,14 @@
 set -uo pipefail
 
 BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# Single config: all configurable knobs — see config.env. We export into
+# the environment, so that orchestrator.py and (via passthrough) instance.py pick them up.
+CONFIG_FILE="$BASE_DIR/config.env"
+if [ -f "$CONFIG_FILE" ]; then
+    set -a; . "$CONFIG_FILE"; set +a
+fi
+
 LOG_DIR="$BASE_DIR/log"
 ORCH_LOG="$LOG_DIR/orchestrator.log"
 FOREGROUND=0

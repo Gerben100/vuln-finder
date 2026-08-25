@@ -17,18 +17,31 @@ LIST_FILE = BASE_DIR / "list"
 FINDINGS_DIR = BASE_DIR / "findings"
 LOG_DIR = BASE_DIR / "log"
 WORKSPACE_DIR = BASE_DIR / "workspace"
-IMAGE = "localhost/claude-fuzz:latest"
-SYNC_INTERVAL = 600          # 10 minutes
+# All configurable knobs are set in config.env (which start.sh reads and
+# exports into the environment). Here we take from the environment with defaults.
+IMAGE = os.environ.get("IMAGE", "localhost/claude-fuzz:latest")
+SYNC_INTERVAL = int(os.environ.get("SYNC_INTERVAL", "600"))   # cycle period, sec
 CONTAINER_PREFIX = "cfuzz"
-MEMORY_GB = 4
-CPUS = 2
+MEMORY_GB = int(os.environ.get("MEMORY_GB", "4"))   # container memory limit, GB
+CPUS = int(os.environ.get("CPUS", "2"))             # container CPU limit, cores
 
-# Metric of the agents' context usage (written to progress.md inside the container).
-# Edit here (or set env before launching the orchestrator) — it applies to all containers.
-CONTEXT_METRIC_INTERVAL = int(os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"))  # sec, once an hour
-# Model window: for claude-sonnet-4-6 (CLAUDE_MODEL default) it's 1M tokens.
-# Change it if you switch the model (e.g. Haiku 4.5 = 200000).
-CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "1000000"))                 # model window, tokens
+# Container-side knobs: identical for all containers, passed through into each
+# (podman -e and Quadlet Environment=), where instance.py reads them. To add a new
+# a knob = one line here + a line in config.env; the passthrough generates itself.
+CONTAINER_ENV = {
+    "CONTEXT_METRIC_INTERVAL": os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"),
+    "CONTEXT_WINDOW":          os.environ.get("CONTEXT_WINDOW", "1000000"),
+    "SESSION_HOURS":           os.environ.get("SESSION_HOURS", "8"),
+    "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", ""),
+    "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),
+    "BG_WAIT_CEILING_MS":      os.environ.get("BG_WAIT_CEILING_MS", ""),
+    "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6"),
+    "CLAUDE_MODE":             os.environ.get("CLAUDE_MODE", "fuzz"),
+    "CLAUDE_PROXY":            os.environ.get("CLAUDE_PROXY", ""),
+    "MIN_HEALTHY_SECS":        os.environ.get("MIN_HEALTHY_SECS", "120"),
+    "BACKOFF_AFTER":           os.environ.get("BACKOFF_AFTER", "3"),
+    "BACKOFF_MAX_SECS":        os.environ.get("BACKOFF_MAX_SECS", "1800"),
+}
 
 QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
 DEPS_DIR = BASE_DIR / "deps"
@@ -155,6 +168,9 @@ def _install_quadlet(name: str, project: str, parallelism: int = DEFAULT_PARALLE
         f"Volume={SKILLS_DIR}:/app/skills:ro,z"
         if SKILLS_DIR.exists() else "# no skills dir"
     )
+    container_env_quadlet = "\n".join(
+        f"Environment={k}={v}" for k, v in CONTAINER_ENV.items()
+    )
 
     quadlet = f"""\
 [Unit]
@@ -186,8 +202,7 @@ Volume={CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z
 # Environment
 Environment=PROJECT_NAME={project}
 Environment=SUBSYSTEM_PARALLELISM={parallelism}
-Environment=CONTEXT_METRIC_INTERVAL={CONTEXT_METRIC_INTERVAL}
-Environment=CONTEXT_WINDOW={CONTEXT_WINDOW}
+{container_env_quadlet}
 
 [Service]
 Restart=no
@@ -218,6 +233,13 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
 
     state = container_state(name)
     stale = bool(state) and container_image_stale(name)
+
+    if (log_host / ".research_done").exists():
+        # The container exhausted RESEARCH_HOURS and stopped the campaign itself — don't
+        # revive. To resume: delete log/<project>/.research_done.
+        if state != "running":
+            log.info("  ⏹ %-20s  research time exhausted — not starting", name)
+        return
 
     if state and not stale:
         if state == "running":
@@ -269,8 +291,7 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
         # ── Env ────────────────────────────────────────────────────────
         "-e", f"PROJECT_NAME={project}",
         "-e", f"SUBSYSTEM_PARALLELISM={parallelism}",
-        "-e", f"CONTEXT_METRIC_INTERVAL={CONTEXT_METRIC_INTERVAL}",
-        "-e", f"CONTEXT_WINDOW={CONTEXT_WINDOW}",
+        *[arg for k, v in CONTAINER_ENV.items() for arg in ("-e", f"{k}={v}")],
         IMAGE,
     ]
     r = subprocess.run(cmd, capture_output=True, text=True)

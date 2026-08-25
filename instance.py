@@ -15,9 +15,25 @@ from datetime import datetime
 from pathlib import Path
 
 PROJECT = os.environ.get("PROJECT_NAME", "unknown")
-SESSION_HOURS = 8
+# All knobs are set in config.env → the orchestrator passes them as env into the container.
+SESSION_HOURS = int(os.environ.get("SESSION_HOURS", "8"))
 SESSION_SECS = SESSION_HOURS * 3600
-RESTART_PAUSE = 60  # base pause between sessions
+RESTART_PAUSE = int(os.environ.get("RESTART_PAUSE", "60"))  # base pause between sessions
+# Cap on waiting for Claude Code CLI background tasks (env CLAUDE_CODE_PRINT_BG_WAIT_
+# CEILING_MS). The CLI default of 600 s cut off the apprentices' background fuzzing midway.
+# Empty in the config → we wait the whole session (SESSION_SECS·1000), i.e. the background isn't cut off;
+# 0 = wait forever. The hard stop still enforces SESSION_SECS.
+BG_WAIT_CEILING_MS = (os.environ.get("BG_WAIT_CEILING_MS", "").strip()
+                      or str(SESSION_SECS * 1000))
+# Total research time (hours) until the campaign fully stops. Empty/0 = no
+# limit (default — forever). This is a cap on ALL the container's work
+# (unlike SESSION_HOURS — the length of a single session), resilient to restarts:
+# the campaign start is persisted in logs/.research_started.
+RESEARCH_HOURS = os.environ.get("RESEARCH_HOURS", "").strip()
+try:
+    RESEARCH_SECS = float(RESEARCH_HOURS) * 3600 if RESEARCH_HOURS else 0.0
+except ValueError:
+    RESEARCH_SECS = 0.0
 # CLAUDE_MODE: fuzz (default) | fix
 CLAUDE_MODE = os.environ.get("CLAUDE_MODE", "fuzz")
 # Model for sessions in the container (overridden by env CLAUDE_MODEL)
@@ -377,6 +393,8 @@ def run_session(session_num: int) -> dict:
         **os.environ,
         "HOME": str(WORKSPACE_DIR),
         "CLAUDE_SKIP_AUTO_UPDATE": "1",
+        # Don't cut off apprentices' background fuzzing at the CLI's default 600s (see config.env).
+        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": BG_WAIT_CEILING_MS,
         # SUBSYSTEM_PARALLELISM is already in os.environ — the lead (fuzz-lead) reads it
         # itself and spawns that many apprentice sub-agents.
     }
@@ -525,13 +543,40 @@ def _sigterm_handler(signum, frame):
             pass
 
 
+_RESEARCH_START_FILE = LOGS_DIR / ".research_started"
+
+
+def _research_start() -> float:
+    """The campaign start epoch — persisted so RESEARCH_HOURS is resilient to
+    container restarts (otherwise the budget would reset on every restart)."""
+    try:
+        return float(_RESEARCH_START_FILE.read_text().strip())
+    except (OSError, ValueError):
+        now = float(int(time.time()))  # exactly what we persist (second precision)
+        try:
+            LOGS_DIR.mkdir(parents=True, exist_ok=True)
+            _RESEARCH_START_FILE.write_text(f"{now:.0f}\n")
+        except OSError:
+            pass
+        return now
+
+
 def _fuzz_loop() -> None:
     """Infinite loop of the lead: session → classification → backoff → pause.
     Parallelism across subsystems is done by the lead (fuzz-lead) itself with sub-agents inside
     session, so here it's one process, not N."""
     session = 1
     consecutive_fail = 0
+    start = _research_start() if RESEARCH_SECS > 0 else 0.0
     while not STOP.is_set():
+        if RESEARCH_SECS > 0 and time.time() - start >= RESEARCH_SECS:
+            print(f"[*] Total research time {RESEARCH_HOURS} h exhausted — "
+                  f"stopping campaign {PROJECT}.", flush=True)
+            try:
+                (LOGS_DIR / ".research_done").write_text(f"{RESEARCH_HOURS}\n")
+            except OSError:
+                pass
+            break
         info = run_session(session)
         session += 1
 
