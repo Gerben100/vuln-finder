@@ -46,12 +46,17 @@ if _parsed.output:
 
 print(f"Using findings dir: {FINDINGS_DIR}", file=sys.stderr)
 
-SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
+# INFO — a real but NON-exploitable observation (guarded overflow,
+# correctness-not-security, a theoretical OOB within chunk bounds, an artifact
+# the fuzzing wrapper). Saved as a finding, but separated from the exploitable ones.
+SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNKNOWN"]
+SEVERITY_ALIAS = {"INFORMATIONAL": "INFO", "INFORMATIVE": "INFO"}
 SEVERITY_COLOR = {
     "CRITICAL": "#c0392b",
     "HIGH":     "#e67e22",
     "MEDIUM":   "#f1c40f",
     "LOW":      "#27ae60",
+    "INFO":     "#3498db",
     "UNKNOWN":  "#7f8c8d",
 }
 SEVERITY_BADGE = {
@@ -59,33 +64,35 @@ SEVERITY_BADGE = {
     "HIGH":     "sev-high",
     "MEDIUM":   "sev-medium",
     "LOW":      "sev-low",
+    "INFO":     "sev-info",
     "UNKNOWN":  "sev-unknown",
 }
 
 
 # ─── Data loading ─────────────────────────────────────────────────────────────
 def detect_severity(text: str) -> str:
-    valid = set(SEVERITY_ORDER[:-1])  # CRITICAL HIGH MEDIUM LOW
+    valid = set(SEVERITY_ORDER[:-1])  # CRITICAL HIGH MEDIUM LOW INFO
+
+    def norm(word: str) -> str:
+        sev = SEVERITY_ALIAS.get(word.upper(), word.upper())
+        return sev if sev in valid else ""
+
     lines = text.splitlines()
     for i, line in enumerate(lines):
         # Format: "Severity: HIGH" / "**Severity**: HIGH" / "**Severity** HIGH"
         m = re.search(r'\*{0,2}severity\*{0,2}\s*:?\s*\**(\w+)', line, re.IGNORECASE)
-        if m:
-            sev = m.group(1).upper()
-            if sev in valid:
-                return sev
+        if m and norm(m.group(1)):
+            return norm(m.group(1))
         # Table format: "| Severity | HIGH |"
         m = re.search(r'\|\s*severity\s*\|\s*\**(\w+)', line, re.IGNORECASE)
-        if m:
-            sev = m.group(1).upper()
-            if sev in valid:
-                return sev
+        if m and norm(m.group(1)):
+            return norm(m.group(1))
         # Format: "## Severity" — we take the next non-empty line
         if re.match(r'#+\s*severity\s*$', line, re.IGNORECASE):
             for next_line in lines[i+1:]:
                 candidate = re.sub(r'[*`_\[\]]', '', next_line).strip().split()[0] if next_line.strip() else ""
-                if candidate.upper() in valid:
-                    return candidate.upper()
+                if norm(candidate):
+                    return norm(candidate)
                 if candidate:
                     break
     return "UNKNOWN"
@@ -288,7 +295,7 @@ CSS = """
   --bg: #0d1117; --surface: #161b22; --border: #30363d;
   --text: #e6edf3; --muted: #8b949e;
   --c-critical: #c0392b; --c-high: #e67e22;
-  --c-medium: #f1c40f;   --c-low: #27ae60; --c-unknown: #7f8c8d;
+  --c-medium: #f1c40f;   --c-low: #27ae60; --c-info: #3498db; --c-unknown: #7f8c8d;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.6 'Segoe UI',system-ui,sans-serif; }
@@ -316,6 +323,7 @@ h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: .5rem; }
 .stat-card.high     .stat-num { color: var(--c-high); }
 .stat-card.medium   .stat-num { color: var(--c-medium); }
 .stat-card.low      .stat-num { color: var(--c-low); }
+.stat-card.info     .stat-num { color: var(--c-info); }
 
 /* Bar */
 .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #2d333b; }
@@ -361,6 +369,7 @@ h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: .5rem; }
 .sev-high     { background: var(--c-high); color: #000; }
 .sev-medium   { background: var(--c-medium); color: #000; }
 .sev-low      { background: var(--c-low); }
+.sev-info     { background: var(--c-info); }
 .sev-unknown  { background: var(--c-unknown); }
 
 /* Empty state */
@@ -406,6 +415,7 @@ def render_html(findings: list[dict], stats: dict) -> str:
   <div class="stat-card high"><div class="stat-num">{stats['by_sev']['HIGH']}</div><div class="stat-lbl">High</div></div>
   <div class="stat-card medium"><div class="stat-num">{stats['by_sev']['MEDIUM']}</div><div class="stat-lbl">Medium</div></div>
   <div class="stat-card low"><div class="stat-num">{stats['by_sev']['LOW']}</div><div class="stat-lbl">Low</div></div>
+  <div class="stat-card info"><div class="stat-num">{stats['by_sev']['INFO']}</div><div class="stat-lbl">Info</div></div>
 </div>
 {severity_bar(stats['by_sev'], stats['total'])}
 """
