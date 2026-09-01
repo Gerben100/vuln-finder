@@ -26,8 +26,8 @@ whether it is beyond the trust boundary.>
 ## Confidence
 
 ```
-conf_audit:   <1-10>
-conf_fuzzing: <1-10>
-conf_asan:    <1-10>
-conf_repro:   <1-10>
+conf_audit:    <1-10>
+conf_fuzzing:  <1-10>
+conf_repro:    <1-10>
+conf_evidence: <1-10>
 ```

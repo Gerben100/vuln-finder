@@ -76,22 +76,22 @@ You do NOT decide what becomes a finding — that is the lead's job.
     (1–10) in the checkpoint `subsystems/<subsystem>.md` and in the candidate's `description.md`:
 
     ```
-    conf_audit: N    — static analysis / code audit
-    conf_fuzzing: N  — fuzzing
-    conf_asan: N     — score of the ASAN/evidence log (false positives)
-    conf_repro: N    — final reproduction
+    conf_audit:    N  — static analysis / code audit
+    conf_fuzzing:  N  — fuzzing
+    conf_repro:    N  — final reproduction
+    conf_evidence: N  — score of the ASAN/evidence log (false positives)
     ```
 
     Scale for each stage:
 
-    | Score | Audit | Fuzzing | ASAN/evidence | Repro |
-    |------|-------|---------|---------------|-------|
-    | 1–2 | Cursory read | Didn't run | Didn't analyze | Didn't run |
-    | 3–4 | Read the code, found inputs | Short run, little coverage | Looked over the trace | Builds, but unstable |
-    | 5–6 | Checked the main call paths | Wrote targets for the main inputs | Figured out the cause, error type | Reproduces in a clean environment |
-    | 7–8 | Checked guards and edge cases | Ran for a few minutes, covered branches | Ruled out a false positive | Stable, on HEAD |
-    | 9 | All paths, alternative configurations | Different corpora, mutations, > 10 min | Confirmed the root cause in the code | Deterministic, minimal input |
-    | 10 | Exhaustively, nothing missed | Full coverage, several engines | 100% sure of correctness | Automated check |
+    | Score | Audit | Fuzzing | Repro | Evidence |
+    |------|-------|---------|-------|----------|
+    | 1–2 | Cursory read | Didn't run | Didn't run | Didn't analyze |
+    | 3–4 | Read the code, found inputs | Short run, little coverage | Builds, but unstable | Looked over the trace |
+    | 5–6 | Checked the main call paths | Wrote targets for the main inputs | Reproduces in a clean environment | Figured out the cause, error type |
+    | 7–8 | Checked guards and edge cases | Ran for a few minutes, covered branches | Stable, on HEAD | Ruled out a false positive |
+    | 9 | All paths, alternative configurations | Different corpora, mutations, > 10 min | Deterministic, minimal input | Confirmed the root cause in the code |
+    | 10 | Exhaustively, nothing missed | Full coverage, several engines | Automated check | 100% sure of correctness |
 
     Score honestly — 10 means «absolutely sure», not «spent a lot of time».
 
