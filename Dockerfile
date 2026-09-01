@@ -70,8 +70,13 @@ RUN npm install -g @anthropic-ai/claude-code
 # Application structure
 RUN mkdir -p /app/findings /app/logs /app/workspace
 
-# Non-root user for running Claude (--dangerously-skip-permissions is forbidden as root)
-RUN useradd -m -u 1000 fuzzer && chown -R fuzzer:fuzzer /app
+# Non-root user for running Claude (--dangerously-skip-permissions is forbidden as root).
+# passwordless sudo: agents install the target project's dependencies themselves.
+RUN apt-get update && apt-get install -y sudo \
+    && apt-get clean && rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial \
+    && mkdir -p /var/cache/apt/archives/partial
+RUN useradd -m -u 1000 -G wheel fuzzer && chown -R fuzzer:fuzzer /app \
+    && echo "fuzzer ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/fuzzer
 
 WORKDIR /app
 
