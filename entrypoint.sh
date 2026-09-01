@@ -55,4 +55,4 @@ fi
 chown -R 1000:1000 /app/workspace/.claude 2>/dev/null || true
 
 # We switch to the non-root user: --dangerously-skip-permissions is forbidden as root
-exec setpriv --reuid=1000 --regid=1000 --clear-groups python3 /app/instance.py
+exec setpriv --reuid=1000 --regid=1000 --init-groups python3 /app/instance.py

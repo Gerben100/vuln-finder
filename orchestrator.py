@@ -274,7 +274,6 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
         "--network", "host",
         "--dns=127.0.0.53",
         # ── Security ──────────────────────────────────────────────
-        "--security-opt", "no-new-privileges",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=512m",
         "--pids-limit", "256",
         f"--memory={MEMORY_GB}g",
