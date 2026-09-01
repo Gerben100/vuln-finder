@@ -32,7 +32,7 @@ CPUS = int(os.environ.get("CPUS", "2"))             # container CPU limit, cores
 # a knob = one line here + a line in config.env; the passthrough generates itself.
 CONTAINER_ENV = {
     "CONTEXT_METRIC_INTERVAL": os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"),
-    "CONTEXT_WINDOW":          os.environ.get("CONTEXT_WINDOW", "1000000"),
+    "CONTEXT_WINDOW":          os.environ.get("CONTEXT_WINDOW", "200000"),
     "SESSION_HOURS":           os.environ.get("SESSION_HOURS", "8"),
     "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", ""),
     "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),

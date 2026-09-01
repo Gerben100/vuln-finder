@@ -20,14 +20,39 @@ You do NOT decide what becomes a finding — that is the lead's job.
    the HEAD commit. **Artifacts go in `/app/workspace/subsystems/<subsystem>/`**, not in `/tmp`.
 
 2. **Dependencies for building the project.** On the first `git clone` — determine what is needed
-   for the build (meson, cmake, autotools + dev libraries) and install:
-   `sudo apt-get update && sudo apt-get install -y <packages>`.
-   Without building the project, the repro/PoC will be a stub, not a confirmation.
+   for the build (meson, cmake, autotools + dev libraries) and install them with a SINGLE
+   command: `sudo apt-get update && sudo apt-get install -y <all packages>`.
+   Don't spend context on step-by-step installation — gather all dependencies in advance.
+   If the project is already built (there is `build-asan/`) — **don't rebuild**, use
+   the existing build. The build is a means, not an end. Conserve context for the audit.
 
 3. **Code audit is the PRIMARY method.** `git clone` at the HEAD of the development branch, record
    `git rev-parse HEAD`. Read the code per the security policy: how untrusted input reaches
    unsafe operations. The result is a **concrete hypothesis**: `file:line`, function,
    the attacker's input path, why it's dangerous. Don't jump to fuzzing — audit first.
+
+   **READ FUNCTIONS IN FULL.** Grep — only for navigation (find where it's defined
+   function). Having found the key function — open the file and read it IN FULL
+   (`Read` with offset/limit or `sed -n 'N,Mp'`), including all branches,
+   error paths and the helpers being called. Grep excerpts give a false sense
+   understanding — you see individual lines without context and miss bugs
+   between them.
+
+   **Reading order:**
+   1. Find the entry point (where untrusted input arrives) — `grep`.
+   2. Read the entry-point function IN FULL.
+   3. Go deep through the callchain: every called function that works with
+      untrusted data, read it IN FULL.
+   4. For each function note: length checks, type casting, arithmetic
+      sizes, buffer boundaries, error paths (what if malloc returns NULL,
+      what if the length = 0 or MAX_UINT16).
+
+   **Coverage:** research the ENTIRE subsystem systematically. Compile a list
+   of all files (`find ... -name '*.c' | wc -l`), then read in order
+   priority: first the parsers and entry points, then the internal logic,
+   then the utilities. For each file read the key functions in full.
+   If context is running out — record in the checkpoint what you covered and
+   what remains, so that on reaudit you continue from what's uncovered.
 
 4. **Quick filter.** Do not prepare a candidate if: fixed on HEAD; documented
    as expected; protected by a guard (step 5). Record the reason in the notes.
@@ -43,8 +68,17 @@ You do NOT decide what becomes a finding — that is the lead's job.
    ASAN/UBSAN. If the sanitizer is impractically slow — a plain build with a signal-based crash.
 
 7. **Fuzzing is a check, not the primary search.** `fuzztarget.c` — a full
-   a fuzzing target per subsystem through a real entry point. Run at least several
-   minutes. Details — [references/finding-format.md](references/finding-format.md).
+   a fuzzing target per subsystem through a real entry point. Details —
+   [references/finding-format.md](references/finding-format.md).
+
+   **Corpus replay ≠ fuzzing.** Running 20 files from `test/fuzz/` is
+   smoke test, not an audit. After replay:
+   - Generate crafted inputs based on hypotheses from the code audit (step 3):
+     boundary lengths, max field values, nesting, zero sizes,
+     corrupted pointers. A Python script for generation — ok.
+   - Run the ASAN build on your crafted inputs.
+   - If there is libFuzzer/AFL — run mutation fuzzing for at least 5 minutes
+     with a seed corpus from existing tests + your crafted inputs.
 
 8. **Reproduction through the real interface.** The requirements are —
    [references/repro-requirements.md](references/repro-requirements.md). Run

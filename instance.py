@@ -47,7 +47,7 @@ PARALLELISM = max(1, int(os.environ.get("SUBSYSTEM_PARALLELISM", "1")))
 # Size of the model's context window (tokens) — for showing context usage.
 # claude-sonnet-4-6 (CLAUDE_MODEL default) = 1M tokens; overridden by env
 # CONTEXT_WINDOW (e.g. Haiku 4.5 = 200000). The orchestrator passes it through.
-CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "1000000"))
+CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "200000"))
 # How often to update the context-usage block in progress.md (seconds).
 # Default once an hour; overridden by env CONTEXT_METRIC_INTERVAL.
 CONTEXT_METRIC_INTERVAL = int(os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"))
