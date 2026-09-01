@@ -23,10 +23,16 @@ the call argument and in env `PROJECT_NAME`.
 1. **You read `progress.md`** (the journal) for the context of previous sessions.
 
 2. **You get the coverage map from the mapper.** First read the env:
-   `echo $SUBSYSTEM_PARALLELISM` — this is the number N (how many subsystems per batch).
+   ```
+   echo "N=$SUBSYSTEM_PARALLELISM"
+   echo "MODEL_MAPPER=$CLAUDE_MODEL_MAPPER"
+   echo "MODEL_WORKER=$CLAUDE_MODEL_WORKER"
+   echo "MODEL_SKEPTIC=$CLAUDE_MODEL_SKEPTIC"
+   ```
    Then you spawn an `Agent` with the instruction:
    «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
    mode: pick, N: <value from env>, project: <project name>.»
+   If `$CLAUDE_MODEL_MAPPER` is non-empty — pass the `model` parameter to Agent.
 
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
    If `NO_TARGETS` — record in `progress.md` that the audit is complete, and end the session.
@@ -48,6 +54,7 @@ the call argument and in env `PROJECT_NAME`.
    To repeat an interrupted one — tell it to read `subsystems/<subsystem>.md` and continue.
    For reaudit — specify the concrete weak stages from the mapper's task:
    «raise conf_fuzzing: currently 3, needs ≥ 7».
+   If `$CLAUDE_MODEL_WORKER` is non-empty — pass the `model` parameter to each Agent.
 
    **`Agent` is SYNCHRONOUS.** It blocks until the apprentice finishes. Don't end the turn earlier —
    you'll cut off the apprentice.
@@ -58,6 +65,7 @@ the call argument and in env `PROJECT_NAME`.
    For each candidate you spawn an `Agent` with the instruction: «Read the `skeptic` skill
    (`/app/workspace/.claude/skills/skeptic/SKILL.md`) and verify the candidate in
    `/app/workspace/candidates/<subsystem>/`. Return CONFIRMED or REJECTED with a reason.»
+   If `$CLAUDE_MODEL_SKEPTIC` is non-empty — pass the `model` parameter to Agent.
 
    **HARD RULE: you do NOT verify candidates yourself.** «Lead, skeptic role» —
    is forbidden. The skeptic must be a separate Agent. Self-verification = no verification.

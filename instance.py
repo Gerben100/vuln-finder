@@ -45,8 +45,7 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
 # instance.py doesn't use it for the process count — it only logs it.
 PARALLELISM = max(1, int(os.environ.get("SUBSYSTEM_PARALLELISM", "1")))
 # Size of the model's context window (tokens) — for showing context usage.
-# claude-sonnet-4-6 (CLAUDE_MODEL default) = 1M tokens; overridden by env
-# CONTEXT_WINDOW (e.g. Haiku 4.5 = 200000). The orchestrator passes it through.
+# Sonnet/Opus = 200K. Overridden by env CONTEXT_WINDOW.
 CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "200000"))
 # How often to update the context-usage block in progress.md (seconds).
 # Default once an hour; overridden by env CONTEXT_METRIC_INTERVAL.
@@ -66,6 +65,7 @@ BACKOFF_MAX_SECS = int(os.environ.get("BACKOFF_MAX_SECS", "1800"))
 # into DEVNULL and the cause was lost; now we classify the outcome by these substrings.
 QUOTA_MARKERS = (
     "usage limit", "rate limit", "rate_limit", "429",
+    "session limit", "session_limit",
     "quota", "resets at", "reset at", "insufficient",
     "credit balance", "overloaded", "capacity",
 )

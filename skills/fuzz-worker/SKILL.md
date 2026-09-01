@@ -131,6 +131,12 @@ You do NOT decide what becomes a finding — that is the lead's job.
 
 Writing up into `/app/findings/` is NOT your job.
 
+## No sub-agents allowed
+
+**Do NOT spawn Agent / sub-agents.** You do the whole audit yourself — reading code,
+fuzzing, generating inputs, checking guards. Delegating files to sub-agents
+fragments the audit, wastes context and breaks the integrity of the analysis.
+
 ## Not a defect — don't write it up
 
 Guard catches it; documented; correctness without memory-safety; harness artifact;
