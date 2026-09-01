@@ -3,7 +3,7 @@ The research DB (SQLite).
 
 Two tables:
   research — the investigation process (subsystem → file → status)
-  findings — the lifecycle of each candidate, including rejected ones
+  findings — each candidate with the result for each verification step
 
 The orchestrator is the only writer, syncs from findings/ every cycle.
 Agents write the file structure into findings/, the orchestrator pulls it into the DB.
@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -43,11 +43,17 @@ CREATE TABLE IF NOT EXISTS findings (
     component        TEXT,
     commit_hash      TEXT,
 
-    -- pipeline: worker → skeptic → lead
-    stage            TEXT DEFAULT 'candidate',
+    -- result of each skeptic step: NULL=didn't reach, pass, fail:<reason>
+    chk_format       TEXT,
+    chk_code_review  TEXT,
+    chk_guards       TEXT,
+    chk_trust        TEXT,
+    chk_repro        TEXT,
+    chk_evidence     TEXT,
+    chk_novelty      TEXT,
+    chk_severity     TEXT,
+
     status           TEXT DEFAULT 'pending',
-    rejection_stage  TEXT,
-    rejection_reason TEXT,
 
     found_at         TEXT,
     verified_at      TEXT,
@@ -57,29 +63,22 @@ CREATE TABLE IF NOT EXISTS findings (
 );
 """
 
-# Stages of a finding's pipeline (order matters):
-#   candidate     — the worker created a candidate
-#   format        — step 1: file format and completeness
-#   code_review   — step 2: source code review
-#   guards        — step 3: guards in the call path
-#   trust_boundary— step 4: trust boundary and threat model
-#   repro         — step 5: clean run of repro/poc
-#   evidence      — step 6: asan/evidence log verification
-#   novelty       — step 7: novelty (HEAD, duplicates, CVE)
-#   severity      — step 8: adequacy of severity
-#   confirmed     — survived all steps
-STAGES = (
-    "candidate", "format", "code_review", "guards", "trust_boundary",
-    "repro", "evidence", "novelty", "severity", "confirmed",
-)
-
-# Finding statuses:
+# Values of the chk_* columns:
+#   NULL          — step not yet executed
+#   'pass'        — step passed
+#   'fail: ...'   — step failed with a reason
+#
+# finding status:
 #   pending   — not yet checked by the skeptic
 #   checking  — the skeptic is working
-#   confirmed — passed all steps
-#   rejected  — rejected at a specific stage (rejection_stage + rejection_reason)
+#   confirmed — all 8 steps pass
+#   rejected  — at least one step fails
 #   info      — not exploitable, recorded as INFO
-STATUSES = ("pending", "checking", "confirmed", "rejected", "info")
+
+CHECK_COLUMNS = (
+    "chk_format", "chk_code_review", "chk_guards", "chk_trust",
+    "chk_repro", "chk_evidence", "chk_novelty", "chk_severity",
+)
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -179,28 +178,25 @@ def sync_findings(db: sqlite3.Connection, project: str,
 
         sev = info.get("severity")
         if sev == "INFO":
-            stage, status = "confirmed", "info"
+            status = "info"
         elif sev:
-            stage, status = "confirmed", "confirmed"
+            status = "confirmed"
         else:
-            stage, status = "candidate", "pending"
+            status = "pending"
 
         db.execute(
             """INSERT INTO findings
                (project, finding_id, subsystem, file_path,
                 severity, bug_type, title, component, commit_hash,
-                stage, status,
-                found_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                status, found_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (project, finding_id, subsystem, file_path,
              sev, info.get("bug_type"), info.get("title"),
              info.get("component"), info.get("commit_hash"),
-             stage, status,
-             found_at, now),
+             status, found_at, now),
         )
         added += 1
 
-        # research: mark the subsystem+file as having a finding
         db.execute(
             """INSERT INTO research(project, subsystem, file_path, status, updated_at)
                VALUES(?,?,?,?,?)
