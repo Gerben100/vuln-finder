@@ -36,8 +36,9 @@ Read all files in the folder. Determine the finding type:
 - `code_location.txt` — `file:line` + commit
 - `description.md` — first line `Severity: <LEVEL>`
 
-The file is missing or empty → `REJECTED: incomplete file set (<which>)`.
-`Severity:` not in canonical form → `REJECTED: severity format`.
+The file is missing or empty → **conf_format: 1–2**.
+`Severity:` not in canonical form → **conf_format: 1–2**.
+Everything in place and correct → **conf_format: 8–10**.
 
 ## Step 2. Check the source code YOURSELF — don't trust the description
 
@@ -45,7 +46,7 @@ The file is missing or empty → `REJECTED: incomplete file set (<which>)`.
 2. Open the file:line. Read the context (50 lines around it).
 3. Does the description in `description.md` match the real code? Types, casts, macros
    — exactly as in upstream? An added cast, a changed type = a forgery →
-   `REJECTED: standalone diverges from upstream`.
+   **conf_code_review: 1–2**. Full compliance → **conf_code_review: 8–10**.
 
 ## Step 3. Check the guards in the call path
 
@@ -56,7 +57,8 @@ The main question: **is there a guard that already catches this case?**
 - Limits, lengths, ranges — with correct handling (return error, not a crash)
 - C11 §6.3.1.8: signed vs unsigned — read the real types
 
-Guard found and works → `REJECTED: guard at <file:line> catches`.
+Guard found and works → **conf_guards: 1–2** (specify `file:line`).
+No guard, all paths checked → **conf_guards: 8–10**.
 
 ## Step 4. Trust boundary and threat model
 
@@ -71,7 +73,8 @@ Read the project's `security-policy.md`. Check:
 - **Documented behavior?** `docs/`, man pages, `SECURITY.md`, `CAVEATS`
   → not a vulnerability.
 
-Violation → `REJECTED: <reason> (not beyond the trust boundary / self-inflicted / ...)`.
+Violation → **conf_trust: 1–2** (specify the reason).
+The entry is beyond the trust boundary, the actor is untrusted → **conf_trust: 8–10**.
 
 ## Step 5. Run repro/PoC from scratch
 
@@ -85,43 +88,59 @@ Violation → `REJECTED: <reason> (not beyond the trust boundary / self-inflicte
    - Memory-safety: ASAN/UBSAN crash or a signal-based crash (exit ≥ 128)
    - Logic: an observable effect (a file appeared in the wrong place, a thread hung, memory
      grew, response received/not received)
-5. The script failed at the build → `REJECTED: repro does not build (<error>)`.
-   The script did not reproduce the effect → `REJECTED: repro does not reproduce`.
-   The script uses a forbidden pattern (hand-written driver, `#include source.c`,
+5. The script failed at the build → **conf_repro: 1–2**.
+   The script did not reproduce the effect → **conf_repro: 1–2**.
+   Forbidden pattern (hand-written driver, `#include source.c`,
    stub/mock, a direct call to an internal function, manual structures) →
-   `REJECTED: forbidden pattern in repro (<which one>)`.
+   **conf_repro: 1–2** (specify the pattern).
+   Reproduces stably in a clean environment → **conf_repro: 8–10**.
 
 ## Step 6. Check the ASAN/evidence log
 
 - `asan.log` / `evidence.log` — from **this exact** `repro.sh`/`poc.sh`?
-  Hypothetical/expected/from a different build → `REJECTED: log not from the current repro`.
+  Hypothetical/expected/from a different build → **conf_evidence: 1–2**.
 - Memory-safety: the trace has function names and `file:line`, not raw addresses.
 - Logical: evidence.log has real output demonstrating the effect.
+- The log is correct, from the current repro → **conf_evidence: 8–10**.
 
 ## Step 7. Novelty
 
 - Is the bug alive on HEAD? `git log`, `git blame`, the upstream tracker, CVE databases.
 - Duplicate in `/app/findings/`?
-- Fixed → `REJECTED: fixed on HEAD (<patch commit>)`.
-- Duplicate → `REJECTED: duplicate <ID>`.
+- Fixed → **conf_novelty: 1–2** (state the patch commit).
+- Duplicate → **conf_novelty: 1–2** (state `<ID>`).
+- Alive on HEAD, not a duplicate → **conf_novelty: 8–10**.
 
 ## Step 8. Severity
 
 - Matches the threat model? RCE/write → HIGH/CRITICAL. OOB read → MEDIUM.
   Nontrivial local → LOW. No threat model → no higher than LOW.
-- Overstated → `REJECTED: severity overstated (<justification>)`.
+- Overstated → **conf_severity: 1–2** (justification).
+- Matches → **conf_severity: 8–10**.
 
 ## Verdict
 
-Survived steps 1–8 → **`CONFIRMED`**. State exactly what was checked.
-Failed any step → **`REJECTED: <step>: <reason>`**.
+In the verdict you **must** give scores for all 8 stages (1–10):
 
-When in doubt — `REJECTED`. Better to miss a real finding than to let a false one through.
+```
+conf_format:      N
+conf_code_review: N
+conf_guards:      N
+conf_trust:       N
+conf_repro:       N
+conf_evidence:    N
+conf_novelty:     N
+conf_severity:    N
+```
 
-**In the verdict you must state `conf_skeptic: N` (1–10)** — confidence in your own check:
-1–2 skimmed, 3–4 checked the format and description, 5–6 read the code and ran repro,
-7–8 checked guards and the trust boundary in the sources, 9 re-checked every step,
-10 absolutely certain of the verdict.
+**Rule:** any stage ≤ 2 → **REJECTED** (state the stage and reason).
+All stages ≥ 3 → **CONFIRMED**.
+
+When in doubt — lower the score. Better to miss a real finding than to let a false one through.
+
+Stage weights (for the weighted average):
+format 0.5, code_review 1.2, guards 1.5, trust 1.5, repro 1.5,
+evidence 1.0, novelty 1.0, severity 0.8.
 
 ## Language
 
