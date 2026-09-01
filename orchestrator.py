@@ -393,16 +393,10 @@ def sync_db(projects: list[str]) -> None:
     try:
         db = research_db.open_db(DB_PATH)
         for p in projects:
-            is_done = (LOG_DIR / p / ".research_done").exists()
             stats = research_db.sync_project(
-                db, p,
-                findings_dir=FINDINGS_DIR / p,
-                log_dir=LOG_DIR / p,
-                is_done=is_done,
-            )
-            if stats["new_findings"] or stats["new_sessions"]:
-                log.info("  DB %-20s  +%d findings  +%d sessions",
-                         p, stats["new_findings"], stats["new_sessions"])
+                db, p, findings_dir=FINDINGS_DIR / p)
+            if stats["new_findings"]:
+                log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
         db.close()
     except Exception as exc:
         log.warning("DB sync error: %s", exc)
