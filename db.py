@@ -1,16 +1,19 @@
 """
 The research DB (SQLite).
 
-One flat research table — the research process. Each row —
-subsystem+file with the current status and finding data (if any).
+Two tables:
+  research — the investigation process (subsystem → file → status)
+  findings — the lifecycle of each candidate, including rejected ones
+
 The orchestrator is the only writer, syncs from findings/ every cycle.
+Agents write the file structure into findings/, the orchestrator pulls it into the DB.
 """
 import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -22,20 +25,61 @@ CREATE TABLE IF NOT EXISTS research (
     id           INTEGER PRIMARY KEY,
     project      TEXT NOT NULL,
     subsystem    TEXT NOT NULL,
-    file_path    TEXT,
+    file_path    TEXT NOT NULL DEFAULT '',
     status       TEXT DEFAULT 'audited',
-    finding_id   TEXT,
-    severity     TEXT,
-    bug_type     TEXT,
-    title        TEXT,
-    component    TEXT,
-    commit_hash  TEXT,
-    verified     TEXT DEFAULT 'pending',
-    found_at     TEXT,
     updated_at   TEXT,
+    UNIQUE(project, subsystem, file_path)
+);
+
+CREATE TABLE IF NOT EXISTS findings (
+    id               INTEGER PRIMARY KEY,
+    project          TEXT NOT NULL,
+    finding_id       TEXT NOT NULL,
+    subsystem        TEXT,
+    file_path        TEXT,
+    severity         TEXT,
+    bug_type         TEXT,
+    title            TEXT,
+    component        TEXT,
+    commit_hash      TEXT,
+
+    -- pipeline: worker → skeptic → lead
+    stage            TEXT DEFAULT 'candidate',
+    status           TEXT DEFAULT 'pending',
+    rejection_stage  TEXT,
+    rejection_reason TEXT,
+
+    found_at         TEXT,
+    verified_at      TEXT,
+    updated_at       TEXT,
+
     UNIQUE(project, finding_id)
 );
 """
+
+# Stages of a finding's pipeline (order matters):
+#   candidate     — the worker created a candidate
+#   format        — step 1: file format and completeness
+#   code_review   — step 2: source code review
+#   guards        — step 3: guards in the call path
+#   trust_boundary— step 4: trust boundary and threat model
+#   repro         — step 5: clean run of repro/poc
+#   evidence      — step 6: asan/evidence log verification
+#   novelty       — step 7: novelty (HEAD, duplicates, CVE)
+#   severity      — step 8: adequacy of severity
+#   confirmed     — survived all steps
+STAGES = (
+    "candidate", "format", "code_review", "guards", "trust_boundary",
+    "repro", "evidence", "novelty", "severity", "confirmed",
+)
+
+# Finding statuses:
+#   pending   — not yet checked by the skeptic
+#   checking  — the skeptic is working
+#   confirmed — passed all steps
+#   rejected  — rejected at a specific stage (rejection_stage + rejection_reason)
+#   info      — not exploitable, recorded as INFO
+STATUSES = ("pending", "checking", "confirmed", "rejected", "info")
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -90,7 +134,7 @@ def _parse_code_location(text: str) -> str | None:
     return m.group(1) if m else None
 
 
-# ─── Sync ────────────────────────────────────────────────────────────────────
+# ─── Sync findings ──────────────────────────────────────────────────────────
 
 def sync_findings(db: sqlite3.Connection, project: str,
                   findings_dir: Path) -> int:
@@ -98,19 +142,21 @@ def sync_findings(db: sqlite3.Connection, project: str,
         return 0
     added = 0
     now = datetime.utcnow().isoformat(timespec="seconds")
+
     for entry in sorted(findings_dir.iterdir()):
         if not entry.is_dir():
             continue
         finding_id = entry.name
 
         cur = db.execute(
-            "SELECT id FROM research WHERE project=? AND finding_id=?",
+            "SELECT id FROM findings WHERE project=? AND finding_id=?",
             (project, finding_id),
         )
         if cur.fetchone():
             continue
 
-        subsystem = finding_id.rsplit("-", 1)[0].lower() if "-" in finding_id else finding_id
+        subsystem = (finding_id.rsplit("-", 1)[0].lower()
+                     if "-" in finding_id else finding_id)
 
         desc_file = entry / "description.md"
         info: dict = {}
@@ -132,19 +178,37 @@ def sync_findings(db: sqlite3.Connection, project: str,
             pass
 
         sev = info.get("severity")
+        if sev == "INFO":
+            stage, status = "confirmed", "info"
+        elif sev:
+            stage, status = "confirmed", "confirmed"
+        else:
+            stage, status = "candidate", "pending"
+
         db.execute(
-            """INSERT INTO research
-               (project, subsystem, file_path, status, finding_id,
+            """INSERT INTO findings
+               (project, finding_id, subsystem, file_path,
                 severity, bug_type, title, component, commit_hash,
-                verified, found_at, updated_at)
+                stage, status,
+                found_at, updated_at)
                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (project, subsystem, file_path, "finding", finding_id,
+            (project, finding_id, subsystem, file_path,
              sev, info.get("bug_type"), info.get("title"),
              info.get("component"), info.get("commit_hash"),
-             "confirmed" if sev else "pending",
+             stage, status,
              found_at, now),
         )
         added += 1
+
+        # research: mark the subsystem+file as having a finding
+        db.execute(
+            """INSERT INTO research(project, subsystem, file_path, status, updated_at)
+               VALUES(?,?,?,?,?)
+               ON CONFLICT(project, subsystem, file_path)
+               DO UPDATE SET status='finding', updated_at=?""",
+            (project, subsystem, file_path or "", "finding", now, now),
+        )
+
     db.commit()
     return added
 
