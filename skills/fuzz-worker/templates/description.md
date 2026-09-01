@@ -1,28 +1,24 @@
-# <short_id>: <short bug name>
+Severity: <CRITICAL|HIGH|MEDIUM|LOW>
 
-**Severity:** <CRITICAL|HIGH|MEDIUM|LOW>
+# <SHORT_ID>: <short name>
 
-**Component:** <subsystem/module of the project>
+**Component:** <subsystem/module>
 
-**Commit:** <the exact commit of the development branch (HEAD) on which it reproduces>
+**Commit:** <the exact HEAD commit on which it reproduces>
 
 ## Threat model
 
-<Who the attacker is and what they control: untrusted DATA (file/packet/input/env) or
-CODE (a script/source the victim runs themselves)? By what path does the entry reach
-the vulnerable spot? If this is a self-inflicted crash (the attacker controls the code, not
-data) — severity no higher than LOW. In Russian.>
+<Who the attacker is, what they control (data or code), the entry path to the vulnerable spot,
+whether it is beyond the trust boundary.>
 
 ## Description
 
-<What the vulnerability is, under which input data it triggers, why it is a bug.
-In Russian.>
+<What the vulnerability is, under which input data, why it is a bug.>
 
 ## Bug type
 
-<heap-buffer-overflow / use-after-free / stack-overflow / integer-overflow / … —
-as the sanitizer classifies it.>
+<heap-buffer-overflow / path-traversal / resource-exhaustion / …>
 
 ## Recommendation
 
-<How to fix or what to check. In Russian.>
+<How to fix.>
