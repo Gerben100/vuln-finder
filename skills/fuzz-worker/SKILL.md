@@ -70,8 +70,22 @@ You do NOT decide what becomes a finding — that is the lead's job.
     4 files — `poc.sh` (or `poc.py`), `evidence.log`, `code_location.txt`, `description.md`.
 
     Found several — a separate folder for each.
-    **Only if the defect is real and exploitable.** Otherwise — «nothing + notes» with
-    the audit depth (what's covered, what's rejected, the fuzzing budget, HEAD, confidence).
+    **Only if the defect is real and exploitable.** Otherwise — «nothing + notes».
+
+12. **Confidence in completeness (mandatory).** At the end of the work assign the score `confidence: N`
+    (1–10) in the checkpoint `subsystems/<subsystem>.md`:
+
+    | Score | Meaning |
+    |------|----------|
+    | 1–2 | Cursory read, understood the file's purpose |
+    | 3–4 | Read the code, found entry points |
+    | 5–6 | Wrote fuzzing targets / PoC for the main paths |
+    | 7–8 | Ran fuzzing, checked the main branches |
+    | 9 | Covered edge cases, alternative paths, non-trivial states |
+    | 10 | Exhaustively: all inputs, all branches, several approaches |
+
+    Score honestly. 10 is «I'm sure I didn't miss anything», not «I spent
+    a lot of time». Update the score on every return to the subsystem.
 
 Writing up into `/app/findings/` is NOT your job.
 

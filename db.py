@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS research (
     project      TEXT NOT NULL,
     subsystem    TEXT NOT NULL,
     file_path    TEXT NOT NULL DEFAULT '',
-    status       TEXT DEFAULT 'audited',
+    status       TEXT DEFAULT 'queued',
+    confidence   INTEGER DEFAULT 0,
     updated_at   TEXT,
     UNIQUE(project, subsystem, file_path)
 );
