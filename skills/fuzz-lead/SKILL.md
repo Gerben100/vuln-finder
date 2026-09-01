@@ -22,9 +22,11 @@ the call argument and in env `PROJECT_NAME`.
 
 1. **You read `progress.md`** (the journal) for the context of previous sessions.
 
-2. **You get the coverage map from the mapper.** You spawn an `Agent` with the instruction:
+2. **You get the coverage map from the mapper.** First read the env:
+   `echo $SUBSYSTEM_PARALLELISM` — this is the number N (how many subsystems per batch).
+   Then you spawn an `Agent` with the instruction:
    «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
-   mode: pick, N: {SUBSYSTEM_PARALLELISM}, project: {PROJECT}.»
+   mode: pick, N: <value from env>, project: <project name>.»
 
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
    If `NO_TARGETS` — record in `progress.md` that the audit is complete, and end the session.

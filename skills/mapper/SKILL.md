@@ -82,7 +82,7 @@ You are called with one of two modes in the prompt:
    - MEDIUM — parser/format without CVE history but with untrusted input
    - LOW — trusted actor or minimal attack surface
 
-3. You select up to `N` subsystems by **priority (top to bottom, first non-empty):**
+3. You select **exactly `N`** subsystems (no more!) by **priority (top to bottom, first non-empty):**
 
    1. **Reaudit queue.** `reaudit-queue.md` from the orchestrator → **priority #1**.
       Findings with conf_avg ≤ 5 or a stage ≤ 3. **Don't move on to new ones until the queue is empty.**

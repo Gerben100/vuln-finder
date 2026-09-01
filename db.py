@@ -4,7 +4,7 @@ The research DB (SQLite).
 Three tables:
   research — the investigation process (subsystem → file → status)
   findings — each candidate with the confidence for each stage (weighted)
-  sessions — per-session context metrics (lead/worker/skeptic)
+  sessions — per-session context metrics (lead/worker/mapper)
 
 The orchestrator is the only writer, syncs from findings/ every cycle.
 Agents write the file structure into findings/, the orchestrator pulls it into the DB.
@@ -14,7 +14,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -80,8 +80,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     ctx_worker_pct   INTEGER DEFAULT 0,
     ctx_worker_tokens INTEGER DEFAULT 0,
 
-    ctx_skeptic_pct  INTEGER DEFAULT 0,
-    ctx_skeptic_tokens INTEGER DEFAULT 0,
+    ctx_mapper_pct   INTEGER DEFAULT 0,
+    ctx_mapper_tokens INTEGER DEFAULT 0,
 
     started_at       TEXT,
     ended_at         TEXT,
@@ -186,7 +186,7 @@ _SESSION_STARTED_RE = re.compile(
 _SESSION_END_RE = re.compile(
     r"\[session ended:.*?rc=(\d+)\s+at\s+(\S+)\]")
 _CTX_ROW_RE = re.compile(
-    r"\|\s*(lead|worker\s*\d*|skeptic\s*\d*)\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
+    r"\|\s*(lead|worker\s*\d*|mapper\s*\d*)\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
 
 
 def _parse_session_log(text: str) -> dict | None:
@@ -223,10 +223,10 @@ def _parse_session_log(text: str) -> dict | None:
             info["ctx_worker_pct"] = max(info.get("ctx_worker_pct", 0), pct)
             info["ctx_worker_tokens"] = max(
                 info.get("ctx_worker_tokens", 0), tokens)
-        elif agent.startswith("skeptic"):
-            info["ctx_skeptic_pct"] = max(info.get("ctx_skeptic_pct", 0), pct)
-            info["ctx_skeptic_tokens"] = max(
-                info.get("ctx_skeptic_tokens", 0), tokens)
+        elif agent.startswith("mapper"):
+            info["ctx_mapper_pct"] = max(info.get("ctx_mapper_pct", 0), pct)
+            info["ctx_mapper_tokens"] = max(
+                info.get("ctx_mapper_tokens", 0), tokens)
 
     return info
 
@@ -373,12 +373,12 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                 """UPDATE sessions SET
                     ctx_lead_pct=?, ctx_lead_tokens=?,
                     ctx_worker_pct=?, ctx_worker_tokens=?,
-                    ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
+                    ctx_mapper_pct=?, ctx_mapper_tokens=?,
                     ended_at=?, exit_code=?, duration_sec=?
                   WHERE id=?""",
                 (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
-                 info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
+                 info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("ended_at"), info.get("exit_code"),
                  info.get("duration_sec", 0),
                  existing["id"]),
@@ -389,13 +389,13 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                    (project, session_id,
                     ctx_lead_pct, ctx_lead_tokens,
                     ctx_worker_pct, ctx_worker_tokens,
-                    ctx_skeptic_pct, ctx_skeptic_tokens,
+                    ctx_mapper_pct, ctx_mapper_tokens,
                     started_at, ended_at, exit_code, duration_sec)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, session_id,
                  info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
-                 info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
+                 info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("started_at"), info.get("ended_at"),
                  info.get("exit_code"), info.get("duration_sec", 0)),
             )

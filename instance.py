@@ -135,6 +135,41 @@ def _find_session_jsonl(created_after: float) -> Path | None:
     return candidates[0] if candidates else None
 
 
+def _detect_role(jsonl_path: Path) -> str:
+    """Determines the sub-agent's role from the first user message in its jsonl."""
+    try:
+        with open(jsonl_path) as f:
+            for raw in f:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                d = json.loads(raw)
+                if d.get("type") != "user":
+                    continue
+                msg = d.get("message", {})
+                text = ""
+                if isinstance(msg, dict):
+                    content = msg.get("content", "")
+                    if isinstance(content, list):
+                        for c in content:
+                            if isinstance(c, dict) and c.get("type") == "text":
+                                text = c["text"]
+                                break
+                    elif isinstance(content, str):
+                        text = content
+                low = text.lower()
+                if "fuzz-worker" in low:
+                    return "worker"
+                if "skeptic" in low or "skeptic" in low:
+                    return "skeptic"
+                if "mapper skill" in low or "skills/mapper" in low:
+                    return "mapper"
+                return "worker"
+    except (OSError, json.JSONDecodeError):
+        pass
+    return "worker"
+
+
 def _emit_jsonl_line(d: dict, prefix: str, log_file: "IO") -> None:
     """Formats a single session.jsonl entry into a readable log line(s)."""
     if d.get("type") != "assistant":
@@ -236,13 +271,15 @@ def _update_progress_metrics(ctx_tokens: dict) -> None:
 
 def _session_tailer(log_file: "IO", stop_event: threading.Event,
                     session_start: float, ctx_out: dict) -> None:
-    """Writes a readable session log, tailing AT ONCE the lead session and all sub-agent ones
-    (apprentices). Apprentice lines come with the prefix ``[worker N]``. In parallel it accumulates
-    each agent's context load and once every CONTEXT_METRIC_INTERVAL writes it
-    as a block in progress.md.  The final metrics are returned via ctx_out."""
+    """Writes a readable session log, tailing AT ONCE the lead session and all sub-agent ones.
+    Sub-agent lines come with a role prefix: ``[mapper]``, ``[worker N]``,
+    ``[skeptic N]``. In parallel it accumulates each agent's context load and
+    once every CONTEXT_METRIC_INTERVAL writes it as a block in progress.md. The final metrics
+    are returned via ctx_out."""
     projects_dir = WORKSPACE_DIR / ".claude" / "projects"
     positions: dict[Path, int] = {}     # jsonl → read position
-    worker_no: dict[Path, int] = {}     # sub-agent jsonl → apprentice number
+    agent_labels: dict[Path, str] = {}  # sub-agent jsonl → role label
+    role_counters: dict[str, int] = {}  # role → counter
     ctx_tokens: dict[str, int] = {}     # agent → last context load
 
     while not stop_event.is_set():
@@ -256,9 +293,12 @@ def _session_tailer(log_file: "IO", stop_event: threading.Event,
 
         for p in files:
             if "subagents" in str(p):
-                if p not in worker_no:
-                    worker_no[p] = len(worker_no) + 1
-                label = f"worker {worker_no[p]}"
+                if p not in agent_labels:
+                    role = _detect_role(p)
+                    role_counters[role] = role_counters.get(role, 0) + 1
+                    n = role_counters[role]
+                    agent_labels[p] = role if n == 1 else f"{role} {n}"
+                label = agent_labels[p]
                 prefix = f"[{label}] "
             else:
                 label = "lead"
@@ -357,7 +397,7 @@ def _attach_session_to_findings(session_start: float, readable_log: Path) -> int
         subdir = main.parent / main.stem / "subagents"
         if subdir.is_dir():
             try:
-                raw += [("worker", p) for p in sorted(subdir.glob("*.jsonl"))]
+                raw += [(_detect_role(p), p) for p in sorted(subdir.glob("*.jsonl"))]
             except OSError:
                 pass
 
