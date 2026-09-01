@@ -1,9 +1,10 @@
 """
 The research DB (SQLite).
 
-Two tables:
+Three tables:
   research — the investigation process (subsystem → file → status)
-  findings — each candidate with the result for each verification step
+  findings — each candidate with the confidence for each stage (weighted)
+  sessions — per-session context metrics (lead/worker/skeptic)
 
 The orchestrator is the only writer, syncs from findings/ every cycle.
 Agents write the file structure into findings/, the orchestrator pulls it into the DB.
@@ -13,7 +14,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 8
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -41,57 +42,70 @@ CREATE TABLE IF NOT EXISTS findings (
     severity         TEXT,
     bug_type         TEXT,
     title            TEXT,
-    component        TEXT,
     commit_hash      TEXT,
 
-    -- result of each skeptic step: NULL=didn't reach, pass, fail:<reason>
-    chk_format       TEXT,
-    chk_code_review  TEXT,
-    chk_guards       TEXT,
-    chk_trust        TEXT,
-    chk_repro        TEXT,
-    chk_evidence     TEXT,
-    chk_novelty      TEXT,
-    chk_severity     TEXT,
-
-    -- confidence per stage (1-10), 0 = not scored
+    -- confidence per stage (0 = not scored, 1-10)
+    -- research stages (worker)
     conf_audit       INTEGER DEFAULT 0,
     conf_fuzzing     INTEGER DEFAULT 0,
-    conf_asan        INTEGER DEFAULT 0,
+    -- verification stages (skeptic, updates repro/evidence from worker)
+    conf_format      INTEGER DEFAULT 0,
+    conf_code_review INTEGER DEFAULT 0,
+    conf_guards      INTEGER DEFAULT 0,
+    conf_trust       INTEGER DEFAULT 0,
     conf_repro       INTEGER DEFAULT 0,
-    conf_skeptic     INTEGER DEFAULT 0,
+    conf_evidence    INTEGER DEFAULT 0,
+    conf_novelty     INTEGER DEFAULT 0,
+    conf_severity    INTEGER DEFAULT 0,
+
     conf_avg         REAL DEFAULT 0,
 
     status           TEXT DEFAULT 'pending',
+    rejection_reason TEXT,
 
     found_at         TEXT,
-    verified_at      TEXT,
     updated_at       TEXT,
 
     UNIQUE(project, finding_id)
 );
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id               INTEGER PRIMARY KEY,
+    project          TEXT NOT NULL,
+    session_id       TEXT NOT NULL,
+
+    ctx_lead_pct     INTEGER DEFAULT 0,
+    ctx_lead_tokens  INTEGER DEFAULT 0,
+
+    ctx_worker_pct   INTEGER DEFAULT 0,
+    ctx_worker_tokens INTEGER DEFAULT 0,
+
+    ctx_skeptic_pct  INTEGER DEFAULT 0,
+    ctx_skeptic_tokens INTEGER DEFAULT 0,
+
+    started_at       TEXT,
+    ended_at         TEXT,
+    exit_code        INTEGER,
+    duration_sec     INTEGER DEFAULT 0,
+
+    UNIQUE(project, session_id)
+);
 """
 
-# Values of the chk_* columns:
-#   NULL          — step not yet executed
-#   'pass'        — step passed
-#   'fail: ...'   — step failed with a reason
-#
-# finding status:
-#   pending   — not yet checked by the skeptic
-#   checking  — the skeptic is working
-#   confirmed — all 8 steps pass
-#   rejected  — at least one step fails
-#   info      — not exploitable, recorded as INFO
-
-CHECK_COLUMNS = (
-    "chk_format", "chk_code_review", "chk_guards", "chk_trust",
-    "chk_repro", "chk_evidence", "chk_novelty", "chk_severity",
-)
-
-CONF_COLUMNS = {
-    "conf_audit", "conf_fuzzing", "conf_asan", "conf_repro", "conf_skeptic",
+STAGE_WEIGHTS = {
+    "conf_audit":       1.0,
+    "conf_fuzzing":     1.0,
+    "conf_format":      0.5,
+    "conf_code_review": 1.2,
+    "conf_guards":      1.5,
+    "conf_trust":       1.5,
+    "conf_repro":       1.5,
+    "conf_evidence":    1.0,
+    "conf_novelty":     1.0,
+    "conf_severity":    0.8,
 }
+
+CONF_COLUMNS = set(STAGE_WEIGHTS.keys())
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -111,7 +125,6 @@ def open_db(db_path: Path) -> sqlite3.Connection:
 
 _SEV_RE = re.compile(r"(?:^##\s*)?severity\s*:\s*(\w+)", re.IGNORECASE)
 _TYPE_RE = re.compile(r"##\s*Error type\s*\n+(.+)", re.MULTILINE)
-_COMP_RE = re.compile(r"\*\*Component[:\s]*\*\*\s*(.+)", re.IGNORECASE)
 _COMMIT_RE = re.compile(
     r"\*\*Commit[:\s]*\*\*\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE
 )
@@ -119,6 +132,8 @@ _TITLE_RE = re.compile(r"^#\s+\S+:\s*(.+)", re.MULTILINE)
 _CONF_RE = re.compile(
     r"conf_(\w+)\s*:\s*(?:\d+\s*→\s*)?(\d+)", re.MULTILINE
 )
+
+_CONF_ALIASES = {"asan": "evidence"}
 
 
 def _parse_description(text: str) -> dict:
@@ -132,9 +147,6 @@ def _parse_description(text: str) -> dict:
     m = _TYPE_RE.search(text)
     if m:
         info["bug_type"] = m.group(1).strip()
-    m = _COMP_RE.search(text)
-    if m:
-        info["component"] = m.group(1).strip().strip("`")
     m = _COMMIT_RE.search(text)
     if m:
         info["commit_hash"] = m.group(1)
@@ -142,7 +154,8 @@ def _parse_description(text: str) -> dict:
     if m:
         info["title"] = m.group(1).strip()
     for m in _CONF_RE.finditer(text):
-        key = f"conf_{m.group(1)}"
+        name = _CONF_ALIASES.get(m.group(1), m.group(1))
+        key = f"conf_{name}"
         if key in CONF_COLUMNS:
             info[key] = int(m.group(2))
     return info
@@ -153,7 +166,93 @@ def _parse_code_location(text: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _weighted_avg(conf: dict) -> float:
+    total_w = 0.0
+    total_s = 0.0
+    for col, weight in STAGE_WEIGHTS.items():
+        score = conf.get(col, 0)
+        if score > 0:
+            total_w += weight
+            total_s += weight * score
+    return round(total_s / total_w, 1) if total_w > 0 else 0.0
+
+
+# ─── Parsing session logs ───────────────────────────────────────────────────
+
+_SESSION_START_RE = re.compile(
+    r"=== Claude-Fuzz session (\d+) ===")
+_SESSION_STARTED_RE = re.compile(
+    r"started\s*:\s*(\S+)")
+_SESSION_END_RE = re.compile(
+    r"\[session ended:.*?rc=(\d+)\s+at\s+(\S+)\]")
+_CTX_ROW_RE = re.compile(
+    r"\|\s*(lead|worker\s*\d*|skeptic\s*\d*)\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
+
+
+def _parse_session_log(text: str) -> dict | None:
+    m = _SESSION_START_RE.search(text)
+    if not m:
+        return None
+    info: dict = {"session_num": int(m.group(1))}
+
+    m = _SESSION_STARTED_RE.search(text)
+    if m:
+        info["started_at"] = m.group(1)
+
+    m = _SESSION_END_RE.search(text)
+    if m:
+        info["exit_code"] = int(m.group(1))
+        info["ended_at"] = m.group(2)
+
+    if info.get("started_at") and info.get("ended_at"):
+        try:
+            t0 = datetime.fromisoformat(info["started_at"])
+            t1 = datetime.fromisoformat(info["ended_at"])
+            info["duration_sec"] = int((t1 - t0).total_seconds())
+        except ValueError:
+            pass
+
+    for m in _CTX_ROW_RE.finditer(text):
+        agent = m.group(1).strip()
+        tokens = int(m.group(2))
+        pct = int(m.group(3))
+        if agent == "lead":
+            info["ctx_lead_pct"] = pct
+            info["ctx_lead_tokens"] = tokens
+        elif agent.startswith("worker"):
+            info["ctx_worker_pct"] = max(info.get("ctx_worker_pct", 0), pct)
+            info["ctx_worker_tokens"] = max(
+                info.get("ctx_worker_tokens", 0), tokens)
+        elif agent.startswith("skeptic"):
+            info["ctx_skeptic_pct"] = max(info.get("ctx_skeptic_pct", 0), pct)
+            info["ctx_skeptic_tokens"] = max(
+                info.get("ctx_skeptic_tokens", 0), tokens)
+
+    return info
+
+
 # ─── Sync findings ──────────────────────────────────────────────────────────
+
+def _read_finding(entry: Path) -> dict:
+    info: dict = {}
+    desc_file = entry / "description.md"
+    if desc_file.exists():
+        info = _parse_description(desc_file.read_text(errors="replace"))
+
+    loc_file = entry / "code_location.txt"
+    if loc_file.exists():
+        loc = _parse_code_location(loc_file.read_text(errors="replace"))
+        if loc:
+            info["file_path"] = loc
+
+    return info
+
+
+def _status_from_severity(sev: str | None) -> str:
+    if sev == "INFO":
+        return "info"
+    return "confirmed" if sev else "pending"
+
 
 def sync_findings(db: sqlite3.Connection, project: str,
                   findings_dir: Path) -> int:
@@ -167,76 +266,227 @@ def sync_findings(db: sqlite3.Connection, project: str,
             continue
         finding_id = entry.name
 
+        info = _read_finding(entry)
+        sev = info.get("severity")
+        conf = {c: info.get(c, 0) for c in CONF_COLUMNS}
+        conf_avg = _weighted_avg(conf)
+        subsystem = (finding_id.rsplit("-", 1)[0].lower()
+                     if "-" in finding_id else finding_id)
+
         cur = db.execute(
             "SELECT id FROM findings WHERE project=? AND finding_id=?",
             (project, finding_id),
         )
-        if cur.fetchone():
-            continue
+        existing = cur.fetchone()
 
-        subsystem = (finding_id.rsplit("-", 1)[0].lower()
-                     if "-" in finding_id else finding_id)
-
-        desc_file = entry / "description.md"
-        info: dict = {}
-        if desc_file.exists():
-            info = _parse_description(desc_file.read_text(errors="replace"))
-
-        loc_file = entry / "code_location.txt"
-        file_path = None
-        if loc_file.exists():
-            file_path = _parse_code_location(
-                loc_file.read_text(errors="replace"))
-
-        found_at = None
-        try:
-            found_at = datetime.fromtimestamp(
-                entry.stat().st_ctime
-            ).isoformat(timespec="seconds")
-        except OSError:
-            pass
-
-        sev = info.get("severity")
-        if sev == "INFO":
-            status = "info"
-        elif sev:
-            status = "confirmed"
+        if existing:
+            db.execute(
+                """UPDATE findings SET
+                    severity=?, bug_type=?, title=?, commit_hash=?,
+                    file_path=?,
+                    conf_audit=?, conf_fuzzing=?,
+                    conf_format=?, conf_code_review=?,
+                    conf_guards=?, conf_trust=?,
+                    conf_repro=?, conf_evidence=?,
+                    conf_novelty=?, conf_severity=?,
+                    conf_avg=?, status=?, updated_at=?
+                  WHERE id=?""",
+                (sev, info.get("bug_type"), info.get("title"),
+                 info.get("commit_hash"), info.get("file_path"),
+                 conf["conf_audit"], conf["conf_fuzzing"],
+                 conf["conf_format"], conf["conf_code_review"],
+                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_repro"], conf["conf_evidence"],
+                 conf["conf_novelty"], conf["conf_severity"],
+                 conf_avg, _status_from_severity(sev), now,
+                 existing["id"]),
+            )
         else:
-            status = "pending"
+            found_at = None
+            try:
+                found_at = datetime.fromtimestamp(
+                    entry.stat().st_ctime
+                ).isoformat(timespec="seconds")
+            except OSError:
+                pass
 
-        conf = {c: info.get(c, 0) for c in CONF_COLUMNS}
-        rated = [v for v in conf.values() if v > 0]
-        conf_avg = sum(rated) / len(rated) if rated else 0.0
-
-        db.execute(
-            """INSERT INTO findings
-               (project, finding_id, subsystem, file_path,
-                severity, bug_type, title, component, commit_hash,
-                conf_audit, conf_fuzzing, conf_asan, conf_repro, conf_skeptic,
-                conf_avg, status, found_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (project, finding_id, subsystem, file_path,
-             sev, info.get("bug_type"), info.get("title"),
-             info.get("component"), info.get("commit_hash"),
-             conf["conf_audit"], conf["conf_fuzzing"], conf["conf_asan"],
-             conf["conf_repro"], conf["conf_skeptic"],
-             conf_avg, status, found_at, now),
-        )
-        added += 1
+            db.execute(
+                """INSERT INTO findings
+                   (project, finding_id, subsystem, file_path,
+                    severity, bug_type, title, commit_hash,
+                    conf_audit, conf_fuzzing, conf_format, conf_code_review,
+                    conf_guards, conf_trust, conf_repro, conf_evidence,
+                    conf_novelty, conf_severity,
+                    conf_avg, status, found_at, updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (project, finding_id, subsystem, info.get("file_path"),
+                 sev, info.get("bug_type"), info.get("title"),
+                 info.get("commit_hash"),
+                 conf["conf_audit"], conf["conf_fuzzing"],
+                 conf["conf_format"], conf["conf_code_review"],
+                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_repro"], conf["conf_evidence"],
+                 conf["conf_novelty"], conf["conf_severity"],
+                 conf_avg, _status_from_severity(sev), found_at, now),
+            )
+            added += 1
 
         db.execute(
             """INSERT INTO research(project, subsystem, file_path, status, updated_at)
                VALUES(?,?,?,?,?)
                ON CONFLICT(project, subsystem, file_path)
                DO UPDATE SET status='finding', updated_at=?""",
-            (project, subsystem, file_path or "", "finding", now, now),
+            (project, subsystem, info.get("file_path", "") or "", "finding", now, now),
         )
 
     db.commit()
     return added
 
 
+# ─── Sync sessions ──────────────────────────────────────────────────────────
+
+def sync_sessions(db: sqlite3.Connection, project: str,
+                  log_dir: Path) -> int:
+    if not log_dir.exists():
+        return 0
+    added = 0
+
+    for log_file in sorted(log_dir.glob("*_session*.log")):
+        if log_file.name.endswith((".stdout.log", ".stderr.log")):
+            continue
+
+        session_id = log_file.stem
+
+        cur = db.execute(
+            "SELECT id FROM sessions WHERE project=? AND session_id=?",
+            (project, session_id),
+        )
+        existing = cur.fetchone()
+
+        text = log_file.read_text(errors="replace")
+        info = _parse_session_log(text)
+        if not info:
+            continue
+
+        if existing:
+            db.execute(
+                """UPDATE sessions SET
+                    ctx_lead_pct=?, ctx_lead_tokens=?,
+                    ctx_worker_pct=?, ctx_worker_tokens=?,
+                    ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
+                    ended_at=?, exit_code=?, duration_sec=?
+                  WHERE id=?""",
+                (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
+                 info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
+                 info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
+                 info.get("ended_at"), info.get("exit_code"),
+                 info.get("duration_sec", 0),
+                 existing["id"]),
+            )
+        else:
+            db.execute(
+                """INSERT INTO sessions
+                   (project, session_id,
+                    ctx_lead_pct, ctx_lead_tokens,
+                    ctx_worker_pct, ctx_worker_tokens,
+                    ctx_skeptic_pct, ctx_skeptic_tokens,
+                    started_at, ended_at, exit_code, duration_sec)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (project, session_id,
+                 info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
+                 info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
+                 info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
+                 info.get("started_at"), info.get("ended_at"),
+                 info.get("exit_code"), info.get("duration_sec", 0)),
+            )
+            added += 1
+
+    db.commit()
+    return added
+
+
 def sync_project(db: sqlite3.Connection, project: str,
-                 findings_dir: Path) -> dict:
-    n = sync_findings(db, project, findings_dir)
-    return {"new_findings": n}
+                 findings_dir: Path, log_dir: Path | None = None) -> dict:
+    nf = sync_findings(db, project, findings_dir)
+    ns = 0
+    if log_dir:
+        ns = sync_sessions(db, project, log_dir)
+    return {"new_findings": nf, "new_sessions": ns}
+
+
+# ─── Reaudit queue ──────────────────────────────────────────────────────────
+
+_CONF_STAGE_COLS = [
+    ("conf_audit", "audit"), ("conf_fuzzing", "fuzzing"),
+    ("conf_format", "format"), ("conf_code_review", "code_review"),
+    ("conf_guards", "guards"), ("conf_trust", "trust"),
+    ("conf_repro", "repro"), ("conf_evidence", "evidence"),
+    ("conf_novelty", "novelty"), ("conf_severity", "severity"),
+]
+
+
+def reaudit_queue(db: sqlite3.Connection, project: str) -> list[dict]:
+    rows = db.execute(
+        """SELECT finding_id, subsystem, severity, conf_avg,
+                  conf_audit, conf_fuzzing, conf_format, conf_code_review,
+                  conf_guards, conf_trust, conf_repro, conf_evidence,
+                  conf_novelty, conf_severity
+           FROM findings
+           WHERE project=? AND status IN ('confirmed','pending')""",
+        (project,),
+    ).fetchall()
+
+    queue = []
+    for r in rows:
+        has_any = any(r[col] > 0 for col, _ in _CONF_STAGE_COLS)
+        if not has_any:
+            continue
+
+        weak = []
+        for col, name in _CONF_STAGE_COLS:
+            val = r[col]
+            if 0 < val <= 3:
+                weak.append((name, val))
+
+        if r["conf_avg"] <= 5 or weak:
+            queue.append({
+                "finding_id": r["finding_id"],
+                "subsystem": r["subsystem"],
+                "severity": r["severity"],
+                "conf_avg": r["conf_avg"],
+                "weak_stages": weak,
+            })
+    return queue
+
+
+def write_reaudit_queue(db: sqlite3.Connection, project: str,
+                        workspace_dir: Path) -> int:
+    items = reaudit_queue(db, project)
+    queue_file = workspace_dir / "reaudit-queue.md"
+
+    if not items:
+        if queue_file.exists():
+            queue_file.unlink()
+        return 0
+
+    lines = [
+        "# Reaudit queue",
+        "",
+        "The orchestrator found low-confidence findings.",
+        "Reopen the subsystems and raise the scores of the weak stages.",
+        "",
+        "| Finding | Subsystem | Severity | avg | Weak stages |",
+        "|---------|-----------|----------|-----|-------------|",
+    ]
+    for item in items:
+        weak_str = ", ".join(
+            f"{name}={val}" for name, val in item["weak_stages"]
+        ) if item["weak_stages"] else f"avg={item['conf_avg']:.1f}"
+        lines.append(
+            f"| {item['finding_id']} | {item['subsystem']} "
+            f"| {item['severity'] or '-'} | {item['conf_avg']:.1f} "
+            f"| {weak_str} |"
+        )
+
+    queue_file.write_text("\n".join(lines) + "\n")
+    return len(items)
