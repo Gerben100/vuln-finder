@@ -394,9 +394,16 @@ def sync_db(projects: list[str]) -> None:
         db = research_db.open_db(DB_PATH)
         for p in projects:
             stats = research_db.sync_project(
-                db, p, findings_dir=FINDINGS_DIR / p)
+                db, p, findings_dir=FINDINGS_DIR / p,
+                log_dir=LOG_DIR / p)
             if stats["new_findings"]:
                 log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
+            if stats.get("new_sessions"):
+                log.info("  DB %-20s  +%d sessions", p, stats["new_sessions"])
+            n = research_db.write_reaudit_queue(
+                db, p, workspace_dir=WORKSPACE_DIR / p)
+            if n:
+                log.info("  DB %-20s  reaudit queue: %d findings", p, n)
         db.close()
     except Exception as exc:
         log.warning("DB sync error: %s", exc)
