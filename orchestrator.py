@@ -11,6 +11,8 @@ import sys
 import time
 from pathlib import Path
 
+import db as research_db
+
 # ─── Config ──────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent.resolve()
 LIST_FILE = BASE_DIR / "list"
@@ -47,6 +49,7 @@ QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
 DEPS_DIR = BASE_DIR / "deps"
 SKILLS_DIR = BASE_DIR / "skills"
 CLAUDE_AUTH_DIR = Path("/home/gerben/.claude")
+DB_PATH = BASE_DIR / "research.db"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -385,6 +388,26 @@ def generate_report() -> None:
         log.warning("Report generation error:\n%s", r.stderr[:500])
 
 
+# ─── DB sync ─────────────────────────────────────────────────────────────────
+def sync_db(projects: list[str]) -> None:
+    try:
+        db = research_db.open_db(DB_PATH)
+        for p in projects:
+            is_done = (LOG_DIR / p / ".research_done").exists()
+            stats = research_db.sync_project(
+                db, p,
+                findings_dir=FINDINGS_DIR / p,
+                log_dir=LOG_DIR / p,
+                is_done=is_done,
+            )
+            if stats["new_findings"] or stats["new_sessions"]:
+                log.info("  DB %-20s  +%d findings  +%d sessions",
+                         p, stats["new_findings"], stats["new_sessions"])
+        db.close()
+    except Exception as exc:
+        log.warning("DB sync error: %s", exc)
+
+
 # ─── Main loop ────────────────────────────────────────────────────────────────
 def main() -> None:
     FINDINGS_DIR.mkdir(exist_ok=True)
@@ -410,6 +433,7 @@ def main() -> None:
                     ensure_container(name, parallelism)
                 report_findings(names)
                 report_session_health(names)
+                sync_db(names)
                 generate_report()
         except KeyboardInterrupt:
             log.info("Interrupted, shutting down.")

@@ -1,5 +1,8 @@
 # Generated outputs
 report.html
+research.db
+research.db-wal
+research.db-shm
 
 # Runtime data (tracked as empty dirs via .gitkeep)
 list
