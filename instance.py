@@ -234,11 +234,12 @@ def _update_progress_metrics(ctx_tokens: dict) -> None:
         pass
 
 
-def _session_tailer(log_file: "IO", stop_event: threading.Event, session_start: float) -> None:
+def _session_tailer(log_file: "IO", stop_event: threading.Event,
+                    session_start: float, ctx_out: dict) -> None:
     """Writes a readable session log, tailing AT ONCE the lead session and all sub-agent ones
     (apprentices). Apprentice lines come with the prefix ``[worker N]``. In parallel it accumulates
     each agent's context load and once every CONTEXT_METRIC_INTERVAL writes it
-    as a block in progress.md."""
+    as a block in progress.md.  The final metrics are returned via ctx_out."""
     projects_dir = WORKSPACE_DIR / ".claude" / "projects"
     positions: dict[Path, int] = {}     # jsonl → read position
     worker_no: dict[Path, int] = {}     # sub-agent jsonl → apprentice number
@@ -289,6 +290,8 @@ def _session_tailer(log_file: "IO", stop_event: threading.Event, session_start: 
         if ctx_tokens and _ctx_metric_due(time.time()):
             _update_progress_metrics(ctx_tokens)
         time.sleep(1)
+
+    ctx_out.update(ctx_tokens)
 
 
 def _classify_cause(text: str) -> str:
@@ -438,9 +441,10 @@ def run_session(session_num: int) -> dict:
 
         # Background thread: converts session.jsonl → readable log
         stop_tailer = threading.Event()
+        ctx_out: dict[str, int] = {}
         tailer = threading.Thread(
             target=_session_tailer,
-            args=(log, stop_tailer, session_start),
+            args=(log, stop_tailer, session_start, ctx_out),
             daemon=True,
         )
         tailer.start()
@@ -459,6 +463,15 @@ def run_session(session_num: int) -> dict:
 
         stop_tailer.set()
         tailer.join(timeout=3)
+
+        if ctx_out:
+            win = CONTEXT_WINDOW
+            log.write("\n[ctx-metrics]\n")
+            for label in sorted(ctx_out):
+                t = ctx_out[label]
+                pct = int(t * 100 / win) if win else 0
+                log.write(f"| {label} | {t} | {pct}% |\n")
+
         log.write(f"\n[session ended: {ended} rc={rc} at {datetime.now().isoformat()}]\n")
 
     if pgid is not None:
