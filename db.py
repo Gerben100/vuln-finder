@@ -89,6 +89,10 @@ CHECK_COLUMNS = (
     "chk_repro", "chk_evidence", "chk_novelty", "chk_severity",
 )
 
+CONF_COLUMNS = {
+    "conf_audit", "conf_fuzzing", "conf_asan", "conf_repro", "conf_skeptic",
+}
+
 
 def open_db(db_path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(str(db_path), timeout=5)
@@ -112,6 +116,9 @@ _COMMIT_RE = re.compile(
     r"\*\*Commit[:\s]*\*\*\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE
 )
 _TITLE_RE = re.compile(r"^#\s+\S+:\s*(.+)", re.MULTILINE)
+_CONF_RE = re.compile(
+    r"conf_(\w+)\s*:\s*(?:\d+\s*→\s*)?(\d+)", re.MULTILINE
+)
 
 
 def _parse_description(text: str) -> dict:
@@ -134,6 +141,10 @@ def _parse_description(text: str) -> dict:
     m = _TITLE_RE.search(text)
     if m:
         info["title"] = m.group(1).strip()
+    for m in _CONF_RE.finditer(text):
+        key = f"conf_{m.group(1)}"
+        if key in CONF_COLUMNS:
+            info[key] = int(m.group(2))
     return info
 
 
@@ -193,16 +204,23 @@ def sync_findings(db: sqlite3.Connection, project: str,
         else:
             status = "pending"
 
+        conf = {c: info.get(c, 0) for c in CONF_COLUMNS}
+        rated = [v for v in conf.values() if v > 0]
+        conf_avg = sum(rated) / len(rated) if rated else 0.0
+
         db.execute(
             """INSERT INTO findings
                (project, finding_id, subsystem, file_path,
                 severity, bug_type, title, component, commit_hash,
-                status, found_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                conf_audit, conf_fuzzing, conf_asan, conf_repro, conf_skeptic,
+                conf_avg, status, found_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (project, finding_id, subsystem, file_path,
              sev, info.get("bug_type"), info.get("title"),
              info.get("component"), info.get("commit_hash"),
-             status, found_at, now),
+             conf["conf_audit"], conf["conf_fuzzing"], conf["conf_asan"],
+             conf["conf_repro"], conf["conf_skeptic"],
+             conf_avg, status, found_at, now),
         )
         added += 1
 

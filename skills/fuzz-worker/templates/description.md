@@ -22,3 +22,12 @@ whether it is beyond the trust boundary.>
 ## Recommendation
 
 <How to fix.>
+
+## Confidence
+
+```
+conf_audit:   <1-10>
+conf_fuzzing: <1-10>
+conf_asan:    <1-10>
+conf_repro:   <1-10>
+```

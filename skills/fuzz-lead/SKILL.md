@@ -35,15 +35,26 @@ the call argument and in env `PROJECT_NAME`.
    the map at the start**. Expansion via the ladder is for what was missed, not the main method.
 
 2. **You select subsystems** (up to `N` = env `SUBSYSTEM_PARALLELISM`).
-   - **Interrupted ones first.** Look at `Status:` in the map entry: `INTERRUPTED` / `IN PROGRESS`
-     → repeat it first. `NOT STARTED` → not yet handed out.
-   - Top up with new priority ones up to `N`.
-   - **Everything closed ≠ audit complete.** Ladder (first non-empty):
-     1. **Expand the map** — find areas that are not in the map.
-     2. **Reaudit by HEAD** — closed ones with a changed HEAD (closing commit in the map entry).
-     3. **Dig into thinly closed ones** — little coverage/fuzzing → reopen.
 
-     The audit is not «done» while the ladder yields targets.
+   **Selection priority (top to bottom, first non-empty):**
+
+   1. **Low confidence in existing findings.** Review `confidence` in the entries
+      the map for CLOSED subsystems with findings. If the average ≤ 5 or any of the stages
+      (audit/fuzz/asan/repro) ≤ 3 — **reopen the subsystem** and in the apprentice's task specify
+      the specific weak stage: «raise conf_fuzzing: currently 3, need ≥ 7, run
+      fuzz longer / with a different corpus». Don't move on to new subsystems while there are
+      low-confidence findings.
+
+   2. **Interrupted.** `Status: INTERRUPTED` / `IN PROGRESS` → retry.
+
+   3. **Not started.** `NOT STARTED` → a new subsystem.
+
+   4. **Everything closed ≠ audit complete.** Ladder (first non-empty):
+      a. **Expand the map** — find areas that are not in the map.
+      b. **Reaudit by HEAD** — closed ones with a changed HEAD.
+      c. **Dig into thinly closed ones** — average confidence ≤ 5 → reopen.
+
+   The audit is not «complete» while the ladder yields targets.
 
 3. **You spawn apprentices** — all `N` `Agent` calls **in a SINGLE message** (in parallel).
    To each: the project, one subsystem, work per `fuzz-worker`, return the path to
@@ -68,13 +79,20 @@ the call argument and in env `PROJECT_NAME`.
 
 7. **You file it.** Only candidates with status **CONFIRMED** from the skeptic.
    Copy files from `candidates/` → `/app/findings/<SHORT_ID>/`.
-   REJECTED reasons — in `progress.md`.
+   In the finding's `description.md` there must be the worker's scores (conf_audit, conf_fuzzing,
+   conf_asan, conf_repro) and the skeptic's (conf_skeptic). If they're missing — fill them in from the responses
+   the agents. REJECTED reasons — in `progress.md`.
 
 8. **You update memory.** **Update `Status:` in the map entry** (CLOSED/INTERRUPTED) for
    of each subsystem in the batch. Append the details to `progress.md`. One session = one batch.
    Finish the work. Don't use `/loop`.
-   - «No targets» — only after going through the ladder; record in `progress.md` what was checked
-     at each rung.
+
+   **On a re-audit** (the subsystem was reopened due to low confidence):
+   update the scores in the map entry and in the finding's `description.md`. Record the **new**
+   values, without overwriting the old ones — format: `conf_audit: 3→7`.
+
+   - «No targets» — only after going through the ladder and making sure **all** findings have
+     average confidence > 5; record in `progress.md` what was checked.
 
 ## Project dependencies
 
