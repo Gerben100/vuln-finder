@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS findings (
     chk_evidence     TEXT,
     chk_novelty      TEXT,
     chk_severity     TEXT,
+
+    -- confidence per stage (1-10), 0 = not scored
+    conf_audit       INTEGER DEFAULT 0,
+    conf_fuzzing     INTEGER DEFAULT 0,
+    conf_asan        INTEGER DEFAULT 0,
+    conf_repro       INTEGER DEFAULT 0,
+    conf_skeptic     INTEGER DEFAULT 0,
+    conf_avg         REAL DEFAULT 0,
 
     status           TEXT DEFAULT 'pending',
 

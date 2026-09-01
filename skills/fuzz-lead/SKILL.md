@@ -100,13 +100,14 @@ the project — the repro/PoC will be a stub, not a confirmation.
   - `NOT STARTED` — not yet handed to an apprentice
   - `IN PROGRESS — session N` — apprentice launched
   - `INTERRUPTED — session N` — no verdict (the session was cut off)
-  - `CLOSED — session N, HEAD <commit>, confidence: <1-10>` + outcome
-  - `CLOSED → <ID> <SEVERITY>, confidence: <1-10>` — with a filed finding
+  - `CLOSED — session N, HEAD <commit>, audit/fuzz/asan/repro: N/N/N/N` + outcome
+  - `CLOSED → <ID> <SEVERITY>, audit/fuzz/asan/repro/skeptic: N/N/N/N/N (avg N.N)` — with a finding
 
-  **confidence** — a 10-point scale of investigation completeness (set by the apprentice):
-  1–2 a quick skim, 3–4 read the code and entry points, 5–6 wrote targets/PoC,
-  7–8 ran fuzzing over the main branches, 9 covered edge cases, 10 exhaustively.
-  **confidence ≤ 5 → the subsystem is a candidate for reaudit** (rung 3 of the ladder).
+  **confidence by stage** (set by the apprentice, 1–10 each):
+  `conf_audit` (code audit), `conf_fuzzing`, `conf_asan` (log scoring),
+  `conf_repro` (reproduction). The skeptic adds `conf_skeptic`.
+  Average = the overall confidence in the finding.
+  **Average ≤ 5 → the subsystem is a candidate for reaudit** (rung 3 of the ladder).
 
   **IN-PLACE update.** Update `Status:` directly in the entry. A mismatch between
   the entry and `progress.md` is a memory bug. **Don't create summary tables** in

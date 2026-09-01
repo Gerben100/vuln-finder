@@ -118,6 +118,11 @@ Failed any step → **`REJECTED: <step>: <reason>`**.
 
 When in doubt — `REJECTED`. Better to miss a real finding than to let a false one through.
 
+**In the verdict you must state `conf_skeptic: N` (1–10)** — confidence in your own check:
+1–2 skimmed, 3–4 checked the format and description, 5–6 read the code and ran repro,
+7–8 checked guards and the trust boundary in the sources, 9 re-checked every step,
+10 absolutely certain of the verdict.
+
 ## Language
 
 All text — in **RUSSIAN**. Function/file names and severity — as is.

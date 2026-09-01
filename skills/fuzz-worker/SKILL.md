@@ -72,20 +72,28 @@ You do NOT decide what becomes a finding — that is the lead's job.
     Found several — a separate folder for each.
     **Only if the defect is real and exploitable.** Otherwise — «nothing + notes».
 
-12. **Confidence in completeness (mandatory).** At the end of the work assign the score `confidence: N`
-    (1–10) in the checkpoint `subsystems/<subsystem>.md`:
+12. **Per-stage confidence (mandatory).** At the end of the work assign four scores
+    (1–10) in the checkpoint `subsystems/<subsystem>.md` and in the candidate's `description.md`:
 
-    | Score | Meaning |
-    |------|----------|
-    | 1–2 | Cursory read, understood the file's purpose |
-    | 3–4 | Read the code, found entry points |
-    | 5–6 | Wrote fuzzing targets / PoC for the main paths |
-    | 7–8 | Ran fuzzing, checked the main branches |
-    | 9 | Covered edge cases, alternative paths, non-trivial states |
-    | 10 | Exhaustively: all inputs, all branches, several approaches |
+    ```
+    conf_audit: N    — static analysis / code audit
+    conf_fuzzing: N  — fuzzing
+    conf_asan: N     — score of the ASAN/evidence log (false positives)
+    conf_repro: N    — final reproduction
+    ```
 
-    Score honestly. 10 is «I'm sure I didn't miss anything», not «I spent
-    a lot of time». Update the score on every return to the subsystem.
+    Scale for each stage:
+
+    | Score | Audit | Fuzzing | ASAN/evidence | Repro |
+    |------|-------|---------|---------------|-------|
+    | 1–2 | Cursory read | Didn't run | Didn't analyze | Didn't run |
+    | 3–4 | Read the code, found inputs | Short run, little coverage | Looked over the trace | Builds, but unstable |
+    | 5–6 | Checked the main call paths | Wrote targets for the main inputs | Figured out the cause, error type | Reproduces in a clean environment |
+    | 7–8 | Checked guards and edge cases | Ran for a few minutes, covered branches | Ruled out a false positive | Stable, on HEAD |
+    | 9 | All paths, alternative configurations | Different corpora, mutations, > 10 min | Confirmed the root cause in the code | Deterministic, minimal input |
+    | 10 | Exhaustively, nothing missed | Full coverage, several engines | 100% sure of correctness | Automated check |
+
+    Score honestly — 10 means «absolutely sure», not «spent a lot of time».
 
 Writing up into `/app/findings/` is NOT your job.
 
