@@ -81,10 +81,12 @@ the call argument and in env `PROJECT_NAME`.
    The skeptic updates conf_repro and conf_evidence — format: `conf_repro: 5→8`.
    If scores are missing — fill them in from the agents' responses. REJECTED reasons — in `progress.md`.
 
-9. **You update statuses via mapper.** You spawn an `Agent` with the instruction:
-   «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
-   mode: update, project: {PROJECT}.» And you pass the `RESULTS:` block with the outcomes
-   of each subsystem in the batch (status, findings, scores).
+9. **You update the statuses in `security-policy.md` yourself.** For each subsystem in the batch
+   find its entry (`grep` by name) and update `Status:` via Edit:
+   - Finding → `CLOSED → <ID> <SEVERITY>, conf avg N.N (min N)`
+   - Without a finding → `CLOSED — session N, HEAD <commit>, confidence high`
+   - Interrupted → `INTERRUPTED — session N`
+   **Do not spawn an Agent for this** — it's a simple text replacement.
 
 10. **You update `progress.md`.** Append the session details. One session = one batch.
     Finish your work. Do not use `/loop`.
