@@ -45,8 +45,8 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
 # instance.py doesn't use it for the process count — it only logs it.
 PARALLELISM = max(1, int(os.environ.get("SUBSYSTEM_PARALLELISM", "1")))
 # Size of the model's context window (tokens) — for showing context usage.
-# Sonnet/Opus = 200K. Overridden by env CONTEXT_WINDOW.
-CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "200000"))
+# The default is synced with config.env. Overridden by env CONTEXT_WINDOW.
+CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "1000000"))
 # How often to update the context-usage block in progress.md (seconds).
 # Default once an hour; overridden by env CONTEXT_METRIC_INTERVAL.
 CONTEXT_METRIC_INTERVAL = int(os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"))
