@@ -35,16 +35,7 @@ def resolve_findings_dir(arg: str | None) -> Path:
     sys.exit(1)
 
 
-_args = argparse.ArgumentParser(add_help=False)
-_args.add_argument("--findings-dir", default=None)
-_args.add_argument("--output", default=None)
-_parsed, _ = _args.parse_known_args()
-
-FINDINGS_DIR = resolve_findings_dir(_parsed.findings_dir)
-if _parsed.output:
-    OUTPUT = Path(_parsed.output).resolve()
-
-print(f"Using findings dir: {FINDINGS_DIR}", file=sys.stderr)
+FINDINGS_DIR = None  # set in main() or by tests
 
 # INFO — a real but NON-exploitable observation (guarded overflow,
 # correctness-not-security, a theoretical OOB within chunk bounds, an artifact
@@ -491,6 +482,19 @@ def render_html(findings: list[dict], stats: dict) -> str:
 
 # ─── Entry point ─────────────────────────────────────────────────────────────
 def main() -> None:
+    global FINDINGS_DIR, OUTPUT
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--findings-dir", default=None)
+    parser.add_argument("--output", default=None)
+    args = parser.parse_args()
+
+    FINDINGS_DIR = resolve_findings_dir(args.findings_dir)
+    if args.output:
+        OUTPUT = Path(args.output).resolve()
+
+    print(f"Using findings dir: {FINDINGS_DIR}", file=sys.stderr)
+
     findings = load_all_findings()
     stats = build_stats(findings)
     html = render_html(findings, stats)
