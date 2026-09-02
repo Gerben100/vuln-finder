@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import db as research_db
+from severity import parse_severity
 
 # ─── Config ──────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent.resolve()
@@ -332,12 +333,9 @@ def count_findings(project: str) -> dict:
         desc = entry / "description.md"
         if desc.exists():
             text = desc.read_text(errors="replace")[:1_048_576]
-            # We search only in the Severity: line, so we don't match "Critical Path" etc.
-            m = _re.search(r'severity\s*:\s*(\w+)', text, _re.IGNORECASE)
-            if m:
-                sev = m.group(1).upper()
-                if sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
-                    severities[sev] = severities.get(sev, 0) + 1
+            sev = parse_severity(text)
+            if sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
+                severities[sev] = severities.get(sev, 0) + 1
     return {"total": total, "severities": severities}
 
 

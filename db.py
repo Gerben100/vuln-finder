@@ -14,6 +14,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from severity import parse_severity
+
 SCHEMA_VERSION = 9
 _MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
@@ -124,7 +126,6 @@ def open_db(db_path: Path) -> sqlite3.Connection:
 
 # ─── Parsing description.md ─────────────────────────────────────────────────
 
-_SEV_RE = re.compile(r"(?:^##\s*)?severity\s*:\s*(\w+)", re.IGNORECASE)
 _TYPE_RE = re.compile(r"##\s*Error type\s*\n+(.+)", re.MULTILINE)
 _COMMIT_RE = re.compile(
     r"\*\*Commit[:\s]*\*\*\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE
@@ -139,12 +140,9 @@ _CONF_ALIASES = {"asan": "evidence"}
 
 def _parse_description(text: str) -> dict:
     info: dict = {}
-    m = _SEV_RE.search(text)
-    if m:
-        sev = m.group(1).upper()
-        if sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO",
-                    "INFORMATIONAL"):
-            info["severity"] = "INFO" if sev == "INFORMATIONAL" else sev
+    sev = parse_severity(text)
+    if sev != "UNKNOWN":
+        info["severity"] = sev
     m = _TYPE_RE.search(text)
     if m:
         info["bug_type"] = m.group(1).strip()

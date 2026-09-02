@@ -10,6 +10,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from severity import parse_severity
+
 BASE_DIR = Path(__file__).parent.resolve()
 OUTPUT = BASE_DIR / "report.html"
 
@@ -62,31 +64,7 @@ SEVERITY_BADGE = {
 
 # ─── Data loading ─────────────────────────────────────────────────────────────
 def detect_severity(text: str) -> str:
-    valid = set(SEVERITY_ORDER[:-1])  # CRITICAL HIGH MEDIUM LOW INFO
-
-    def norm(word: str) -> str:
-        sev = SEVERITY_ALIAS.get(word.upper(), word.upper())
-        return sev if sev in valid else ""
-
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        # Format: "Severity: HIGH" / "**Severity**: HIGH" / "**Severity** HIGH"
-        m = re.search(r'\*{0,2}severity\*{0,2}\s*:?\s*\**(\w+)', line, re.IGNORECASE)
-        if m and norm(m.group(1)):
-            return norm(m.group(1))
-        # Table format: "| Severity | HIGH |"
-        m = re.search(r'\|\s*severity\s*\|\s*\**(\w+)', line, re.IGNORECASE)
-        if m and norm(m.group(1)):
-            return norm(m.group(1))
-        # Format: "## Severity" — we take the next non-empty line
-        if re.match(r'#+\s*severity\s*$', line, re.IGNORECASE):
-            for next_line in lines[i+1:]:
-                candidate = re.sub(r'[*`_\[\]]', '', next_line).strip().split()[0] if next_line.strip() else ""
-                if norm(candidate):
-                    return norm(candidate)
-                if candidate:
-                    break
-    return "UNKNOWN"
+    return parse_severity(text)
 
 
 def load_finding(path: Path) -> dict:
