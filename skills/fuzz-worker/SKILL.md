@@ -118,14 +118,12 @@ You do NOT decide what becomes a finding — that is the lead's job.
 
     Scale for each stage:
 
-    | Score | Audit | Fuzzing | Repro | Evidence |
-    |------|-------|---------|-------|----------|
-    | 1–2 | Cursory read | Didn't run | Didn't run | Didn't analyze |
-    | 3–4 | Read the code, found inputs | Short run, little coverage | Builds, but unstable | Looked over the trace |
-    | 5–6 | Checked the main call paths | Wrote targets for the main inputs | Reproduces in a clean environment | Figured out the cause, error type |
-    | 7–8 | Checked guards and edge cases | Ran for a few minutes, covered branches | Stable, on HEAD | Ruled out a false positive |
-    | 9 | All paths, alternative configurations | Different corpora, mutations, > 10 min | Deterministic, minimal input | Confirmed the root cause in the code |
-    | 10 | Exhaustively, nothing missed | Full coverage, several engines | Automated check | 100% sure of correctness |
+    | Score | Meaning |
+    |------|----------|
+    | 1–2 | Didn't do it / cursory read |
+    | 3–5 | Partially: main paths, short run, unstable |
+    | 6–8 | Thoroughly: guards, edge cases, stable on HEAD |
+    | 9–10 | Exhaustively: all paths, deterministic, 100% sure |
 
     Score honestly — 10 means «absolutely sure», not «spent a lot of time».
 
@@ -149,7 +147,4 @@ fixed on HEAD; timeout interrupts.
 - `subsystems/<subsystem>/` — artifacts (corpus, builds, PoC). Not in `/tmp`.
 - You do not touch `security-policy.md` and `progress.md`.
 
-## Language
-
-All text — in **RUSSIAN**. Function/file names and severity — as is.
 Templates: [templates/repro.sh](templates/repro.sh), [templates/description.md](templates/description.md).

@@ -169,6 +169,3 @@ Values of `Status`:
 
 Update `Status:` directly in the entry. **Do not create summary tables** — the map is the summary.
 
-## Language
-
-All text — in **RUSSIAN**. Function/file names and severity labels — as is.

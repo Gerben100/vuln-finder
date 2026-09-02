@@ -105,16 +105,9 @@ the project — the repro/PoC will be a stub, not a confirmation.
 
 - **`/memory`** — cross-session lessons.
 
-**confidence by stage** (1–10 each, with weights for the weighted average):
-Worker: `conf_audit` (1.0), `conf_fuzzing` (1.0), `conf_repro` (1.5), `conf_evidence` (1.0).
-Skeptic: `conf_format` (0.5), `conf_code_review` (1.2), `conf_guards` (1.5),
-`conf_trust` (1.5), `conf_repro` (1.5), `conf_evidence` (1.0), `conf_novelty` (1.0),
-`conf_severity` (0.8). The skeptic updates `conf_repro`/`conf_evidence`.
+**confidence by stage** (1–10): the finding's `description.md` must contain all 10 scores
+from the worker and the skeptic. Scale details — in the `fuzz-worker` and `skeptic` skills.
 
 ## What is NOT a vulnerability
 
 See [shared/threat-model-rules.md](../shared/threat-model-rules.md).
-
-## Language
-
-All text — in **RUSSIAN**. Function/file names and severity labels — as is.

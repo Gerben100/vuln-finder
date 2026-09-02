@@ -138,6 +138,3 @@ Stage weights (for the weighted average):
 format 0.5, code_review 1.2, guards 1.5, trust 1.5, repro 1.5,
 evidence 1.0, novelty 1.0, severity 0.8.
 
-## Language
-
-All text — in **RUSSIAN**. Function/file names and severity — as is.
