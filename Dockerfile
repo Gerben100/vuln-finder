@@ -76,7 +76,7 @@ RUN apt-get update && apt-get install -y sudo \
     && apt-get clean && rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial \
     && mkdir -p /var/cache/apt/archives/partial
 RUN useradd -m -u 1000 -G wheel fuzzer && chown -R fuzzer:fuzzer /app \
-    && echo "fuzzer ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/fuzzer
+    && echo "fuzzer ALL=(ALL) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt-cache, /usr/bin/rpm" > /etc/sudoers.d/fuzzer
 
 WORKDIR /app
 
