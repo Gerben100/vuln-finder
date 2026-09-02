@@ -53,7 +53,7 @@ CONTAINER_ENV = {
 QUADLET_DIR = Path.home() / ".config" / "containers" / "systemd"
 DEPS_DIR = BASE_DIR / "deps"
 SKILLS_DIR = BASE_DIR / "skills"
-CLAUDE_AUTH_DIR = Path("/home/gerben/.claude")
+CLAUDE_AUTH_DIR = Path(os.environ.get("CLAUDE_AUTH_DIR", str(Path.home() / ".claude")))
 DB_PATH = BASE_DIR / "research.db"
 
 logging.basicConfig(
@@ -273,7 +273,7 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
     log.info("  + %-20s  creating...", name)
 
     if not CLAUDE_AUTH_DIR.exists():
-        log.warning("%s not found — run 'claude login' as gerben first", CLAUDE_AUTH_DIR)
+        log.warning("%s not found — run 'claude login' first", CLAUDE_AUTH_DIR)
 
     deps_file = DEPS_DIR / project
     if not deps_file.exists():
