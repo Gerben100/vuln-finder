@@ -1,0 +1,159 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What This Is
+
+vuln-finder (hantis-ai) — a 24/7 automated security research system that uses Claude Code agents inside rootless Podman containers to find vulnerabilities in upstream open-source projects. Each container runs one project continuously: a lead agent orchestrates mapper, worker, and skeptic sub-agents in a loop of sessions.
+
+## Commands
+
+```bash
+# Start / stop
+./start.sh              # background (logs → log/orchestrator.log)
+./start.sh -f           # foreground
+./stop.sh               # graceful three-phase shutdown
+
+# Monitor
+tail -f log/orchestrator.log
+tail -f log/<project>/session_health.log
+podman ps
+
+# Rebuild image after code changes (orchestrator auto-detects stale image)
+podman build --network=host --dns=127.0.0.53 --build-arg BUILD_UID=$(id -u) -t localhost/claude-fuzz:latest .
+
+# Report
+python3 generate_report.py
+python3 generate_report.py --findings-dir findings-all --output report-all.html
+
+# DB queries
+sqlite3 research.db "SELECT project, finding_id, severity, conf_avg FROM findings ORDER BY conf_avg DESC"
+
+# Resume after RESEARCH_HOURS exhausted
+rm log/<project>/.research_done
+
+# Update skills in running container (entrypoint re-syncs on restart)
+podman restart cfuzz-<project>
+```
+
+## Architecture
+
+```
+list (active:name[:N])
+  │
+orchestrator.py [host, every SYNC_INTERVAL seconds]
+  ├── podman build → localhost/claude-fuzz:latest
+  ├── per project: podman run → cfuzz-<project>
+  │     └── entrypoint.sh (root: install deps, copy creds, sync skills)
+  │           └── instance.py (uid 1000: session loop)
+  │                 └── claude -p "/fuzz-lead {project}"
+  │                       ├── mapper (pick N subsystems)
+  │                       ├── N × fuzz-worker (parallel Agents)
+  │                       ├── skeptic (per candidate, separate Agent)
+  │                       └── mapper (update results)
+  ├── sync_db() → research.db
+  └── generate_report.py → report.html
+```
+
+**Host side:** `orchestrator.py` manages containers, syncs findings to SQLite (`db.py`), generates HTML report (`generate_report.py`).
+
+**Container side:** `instance.py` runs Claude sessions in a loop with backoff. Each session invokes the `/fuzz-lead` skill which spawns sub-agents.
+
+**Skills** (in `skills/`, mounted read-only): define agent methodology as slash commands. Four roles: `fuzz-lead` (coordinator), `fuzz-worker` (auditor), `mapper` (attack surface manager), `skeptic` (adversarial verifier).
+
+## Key Design Decisions
+
+- **No `/loop` directive** — it terminates the current turn and would kill synchronous sub-agent calls. `instance.py` provides the outer loop instead.
+- **Skills are `rm -rf` then `cp -a` on each container start** — ensures deleted skills on host are removed from the persistent workspace volume.
+- **Credentials copied, not bind-mounted** — host `~/.claude` is read-only at `/app/claude-auth`; `entrypoint.sh` copies into `workspace/.claude/` to prevent container from modifying host creds.
+- **Two-phase package install** (`apt-get -d` then `rpm --noscripts --nodeps`) — works around ALT Linux union FS limitations with `filesystem` package's `%pretrans`.
+- **`RESEARCH_HOURS` persisted in `.research_started` file** — survives container restarts. `.research_done` sentinel prevents orchestrator from reviving exhausted campaigns.
+- **`stop.sh` uses `nsenter` + user-namespace matching** as fallback when `podman stop` fails (crun loses `/tmp` state).
+
+## Configuration
+
+All parameters live in `config.env` (sourced by `start.sh`). Override at launch: `CONTEXT_WINDOW=200000 ./start.sh`.
+
+To add a new parameter: add one line to `config.env` + one line to `CONTAINER_ENV` dict in `orchestrator.py`.
+
+**Note:** `CONTEXT_WINDOW` defaults to 1000000 in `config.env` but 200000 in `instance.py` fallback. When running via `start.sh`, `config.env` value takes precedence. The `instance.py` fallback only applies if env is not set (e.g., manual container runs).
+
+Project selection via `list` file (gitignored): `active:qemu:4` means audit qemu with 4 parallel workers.
+
+Build dependencies per project: `deps/<project>` (plain text, one package per line).
+
+## Confidence System
+
+10 stages scored 1–10 by worker and skeptic. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical). Any stage ≤ 2 → REJECTED regardless of average. Skeptic overrides worker's `conf_repro` and `conf_evidence` (format: `conf_repro: 5→8`).
+
+## Session Health
+
+`instance.py` classifies outcomes: TIMEOUT (normal full session), OK (clean exit), SHORT_FAIL (under `MIN_HEALTHY_SECS`), ERROR. Exponential backoff after `BACKOFF_AFTER` consecutive short failures.
+
+## Runtime File Layout
+
+| Path | Description |
+|---|---|
+| `findings/<project>/<ID>/` | Confirmed findings (description.md + artifacts) |
+| `log/<project>/session_health.log` | Machine-readable session outcomes |
+| `workspace/<project>/progress.md` | Lead agent's journal |
+| `workspace/<project>/security-policy.md` | Attack surface map |
+| `workspace/<project>/reaudit-queue.md` | Low-confidence findings for re-audit |
+| `research.db` | SQLite (schema v9, WAL mode) |
+| `report.html` | Generated HTML dashboard |
+
+## Testing
+
+```bash
+python3 -m pytest tests/ -v           # all tests
+python3 -m pytest tests/test_db.py -v  # single module
+```
+
+## Setup (first time)
+
+1. Install `podman` (rootless mode), `python3 >= 3.11`
+2. `loginctl enable-linger` (for user services persistence)
+3. `claude login` (as the user who will run orchestrator)
+4. Create `list` file — see format below
+5. Create `deps/<project>` for each project (APT package names, one per line)
+6. `./start.sh`
+
+### `list` file format
+
+```
+# status:name[:parallelism]
+# status = "active" runs the project; anything else skips it
+active:qemu:4       # 4 parallel workers
+active:openssl      # default 1 worker
+paused:samba        # skipped
+```
+
+### `deps/<project>` format
+
+Plain text, one ALT Linux (Sisyphus) package name per line. Comments with `#`:
+
+```
+# QEMU build dependencies
+libglib2-devel
+meson
+libssl-devel
+```
+
+## Troubleshooting
+
+- **All sessions SHORT_FAIL (QUOTA)**: API quota exhausted. Check `log/<project>/session_health.log` for `cause=QUOTA`. Wait for quota reset or switch API key.
+- **All sessions SHORT_FAIL (AUTH)**: Credentials expired. Run `claude login` and restart containers: `podman restart cfuzz-<project>`.
+- **`podman stop` hangs**: `./stop.sh` handles this via nsenter fallback. If stop.sh itself fails, check for orphaned processes: `ps aux | grep cfuzz`.
+- **Stale container (old image)**: Orchestrator auto-detects on next cycle and recreates. Force: `podman rm -f cfuzz-<project>`.
+- **Corrupt DB**: `rm research.db` — orchestrator recreates and re-syncs on next cycle. No data loss (findings are on filesystem).
+- **RESEARCH_HOURS exhausted**: `rm log/<project>/.research_done` to resume.
+
+## Security Model
+
+Containers run with `--network host` (agent needs internet for `git clone` and API access). AI agents run with `--dangerously-skip-permissions` (arbitrary command execution). `sudo` is restricted to package management (`apt-get`, `rpm`).
+
+**Isolated:** memory (cgroup), PIDs (limit 256), /tmp (noexec tmpfs 512MB), credentials (copied, not bind-mounted for write).
+
+**Not isolated:** network (host stack), filesystem within container (agent has full access).
+
+**Accepted risks:** A malicious project's build scripts could execute arbitrary code inside the container. Mitigation: rootless Podman (user namespace), restricted sudo, no write access to host credentials.
