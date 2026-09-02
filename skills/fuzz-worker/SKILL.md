@@ -55,7 +55,8 @@ You do NOT decide what becomes a finding — that is the lead's job.
    what remains, so that on reaudit you continue from what's uncovered.
 
 4. **Quick filter.** Do not prepare a candidate if: fixed on HEAD; documented
-   as expected; protected by a guard (step 5). Record the reason in the notes.
+   as expected; protected by a guard (step 5). The rules —
+   [shared/threat-model-rules.md](../shared/threat-model-rules.md). Record the reason in notes.
 
 5. **Guard check in the call path (mandatory).**
    - Cooperative cancellation: `grep` for the cancellation macro in the call stack.
@@ -89,8 +90,7 @@ You do NOT decide what becomes a finding — that is the lead's job.
    threats → no higher than LOW. In `description.md` explicitly: who the attacker is, what they control, the path.
 
 10. **DoS exploitability check (mandatory).**
-    - Who is the actor? Authorized + valid input → **not a vulnerability** (check against
-      `security-policy.md`). Don't file it, even if the timeout can be worked around.
+    - Who is the actor? Check against [threat-model-rules](../shared/threat-model-rules.md).
     - Only beyond the trust boundary → launch a real instance, check that cancel does not
       interrupts, measure the time, find the worst-case input.
 
@@ -139,9 +139,9 @@ fragments the audit, wastes context and breaks the integrity of the analysis.
 
 ## Not a defect — don't write it up
 
-Guard catches it; documented; correctness without memory-safety; harness artifact;
-speculation without `file:line`; fixed on HEAD; self-inflicted; DoS from an authorized
-with valid input; input from a trusted source; timeout interrupts.
+The rules — [shared/threat-model-rules.md](../shared/threat-model-rules.md).
+Additionally: guard catches it; harness artifact; speculation without `file:line`;
+fixed on HEAD; timeout interrupts.
 
 ## Apprentice's memory
 

@@ -62,16 +62,12 @@ No guard, all paths checked → **conf_guards: 8–10**.
 
 ## Step 4. Trust boundary and threat model
 
-Read the project's `security-policy.md`. Check:
+Read the project's `security-policy.md`. Check against the rules
+[shared/threat-model-rules.md](../shared/threat-model-rules.md):
 
-- **Who is the actor?** If authorized + valid input → not a vulnerability (even if
-  the timeout is worked around, even if the crash reproduces).
-- **Where does the input come from?** From a trusted source (peer service, admin config, kernel)
-  → not a vulnerability.
-- **Self-inflicted?** The attacker controls the code, not the data → not a vulnerability.
-- **UB without memory-safety?** A wrong result, not security → not a vulnerability.
-- **Documented behavior?** `docs/`, man pages, `SECURITY.md`, `CAVEATS`
-  → not a vulnerability.
+- Who is the actor? Authorized + valid input → not a vulnerability.
+- Where does the input come from? From a trusted source → not a vulnerability.
+- Self-inflicted? UB without memory-safety? Documented?
 
 Violation → **conf_trust: 1–2** (specify the reason).
 The entry is beyond the trust boundary, the actor is untrusted → **conf_trust: 8–10**.
