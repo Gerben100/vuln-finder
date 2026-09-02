@@ -50,7 +50,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
   │                       ├── mapper (pick N subsystems)
   │                       ├── N × fuzz-worker (parallel Agents)
   │                       ├── skeptic (per candidate, separate Agent)
-  │                       └── mapper (update results)
+  │                       └── lead (update statuses directly)
   ├── sync_db() → research.db
   └── generate_report.py → report.html
 ```

@@ -22,6 +22,15 @@ if [ -s "$DEPS" ]; then
     echo "[entrypoint] Deps installed."
 fi
 
+# Protection against a symlink attack: the agent could create .claude as a symlink in the persistent
+# workspace. If it's a symlink — we delete and recreate it as a regular directory.
+# Runs BEFORE copying credentials, so that writes only go to the real directory.
+if [ -L /app/workspace/.claude ]; then
+    echo "[entrypoint] SECURITY: .claude is a symlink — removing"
+    rm -f /app/workspace/.claude
+    mkdir -p /app/workspace/.claude
+fi
+
 # We pass the subscription credentials from the read-only mount into the workspace.
 # We copy as root → the file is owned by root, but chmod 644 gives fuzzer read access.
 # We don't modify the host file — only the copy in the named volume.
@@ -38,14 +47,6 @@ fi
 for f in settings.json settings.local.json; do
     [ -f "/app/claude-auth/$f" ] && cp "/app/claude-auth/$f" "/app/workspace/.claude/$f" && chmod 644 "/app/workspace/.claude/$f" || true
 done
-
-# Protection against a symlink attack: the agent could create .claude as a symlink in the persistent
-# workspace. If it's a symlink — we delete and recreate it as a regular directory.
-if [ -L /app/workspace/.claude ]; then
-    echo "[entrypoint] SECURITY: .claude is a symlink — removing"
-    rm -f /app/workspace/.claude
-    mkdir -p /app/workspace/.claude
-fi
 
 # Skills (fuzz-lead/fuzz-worker/fix-findings) from the read-only mount → into
 # workspace/.claude/skills, from which the single claude process of the lead
