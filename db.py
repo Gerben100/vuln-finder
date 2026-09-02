@@ -14,7 +14,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     ctx_mapper_pct   INTEGER DEFAULT 0,
     ctx_mapper_tokens INTEGER DEFAULT 0,
 
+    ctx_skeptic_pct   INTEGER DEFAULT 0,
+    ctx_skeptic_tokens INTEGER DEFAULT 0,
+
     started_at       TEXT,
     ended_at         TEXT,
     exit_code        INTEGER,
@@ -108,11 +111,30 @@ STAGE_WEIGHTS = {
 CONF_COLUMNS = set(STAGE_WEIGHTS.keys())
 
 
+def _migrate(db: sqlite3.Connection) -> None:
+    cur = db.execute(
+        "SELECT value FROM meta WHERE key='schema_version'"
+    )
+    row = cur.fetchone()
+    old = int(row["value"]) if row else 0
+
+    if old < 10:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
+        if "ctx_skeptic_pct" not in cols:
+            db.execute(
+                "ALTER TABLE sessions ADD COLUMN ctx_skeptic_pct INTEGER DEFAULT 0"
+            )
+            db.execute(
+                "ALTER TABLE sessions ADD COLUMN ctx_skeptic_tokens INTEGER DEFAULT 0"
+            )
+
+
 def open_db(db_path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(str(db_path), timeout=5)
     db.execute("PRAGMA journal_mode=WAL")
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    _migrate(db)
     db.execute(
         "INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)",
         (str(SCHEMA_VERSION),),
@@ -126,9 +148,12 @@ def open_db(db_path: Path) -> sqlite3.Connection:
 _SEV_RE = re.compile(r"(?:^##\s*)?severity\s*:\s*(\w+)", re.IGNORECASE)
 _TYPE_RE = re.compile(r"##\s*Error type\s*\n+(.+)", re.MULTILINE)
 _COMMIT_RE = re.compile(
-    r"\*\*Commit[:\s]*\*\*\s*`?([0-9a-f]{7,40})`?", re.IGNORECASE
+    r"(?:\*\*Commit[:\s]*\*\*\s*`?|^##\s*HEAD\s*\n)([0-9a-f]{7,40})",
+    re.IGNORECASE | re.MULTILINE,
 )
-_TITLE_RE = re.compile(r"^#\s+\S+:\s*(.+)", re.MULTILINE)
+_TITLE_RE = re.compile(
+    r"^#\s+.+?(?:[:—–]\s*)(.+)", re.MULTILINE
+)
 _CONF_RE = re.compile(
     r"conf_(\w+)\s*:\s*(?:\d+\s*→\s*)?(\d+)", re.MULTILINE
 )
@@ -163,7 +188,12 @@ def _parse_description(text: str) -> dict:
 
 def _parse_code_location(text: str) -> str | None:
     m = re.search(r"File:\s*(\S+)", text)
-    return m.group(1) if m else None
+    if m:
+        return m.group(1)
+    m = re.search(r"^\s+(\S+\.\w+:\d+)", text, re.MULTILINE)
+    if m:
+        return m.group(1).split(":")[0]
+    return None
 
 
 def _weighted_avg(conf: dict) -> float:
@@ -186,7 +216,7 @@ _SESSION_STARTED_RE = re.compile(
 _SESSION_END_RE = re.compile(
     r"\[session ended:.*?rc=(\d+)\s+at\s+(\S+)\]")
 _CTX_ROW_RE = re.compile(
-    r"\|\s*(lead|worker\s*\d*|mapper\s*\d*)\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
+    r"\|\s*(lead|worker\s*\d*|mapper\s*\d*|skeptic\s*\d*)\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
 
 
 def _parse_session_log(text: str) -> dict | None:
@@ -221,14 +251,51 @@ def _parse_session_log(text: str) -> dict | None:
             info["ctx_lead_tokens"] = tokens
         elif agent.startswith("worker"):
             info["ctx_worker_pct"] = max(info.get("ctx_worker_pct", 0), pct)
-            info["ctx_worker_tokens"] = max(
-                info.get("ctx_worker_tokens", 0), tokens)
+            info["ctx_worker_tokens"] = info.get("ctx_worker_tokens", 0) + tokens
         elif agent.startswith("mapper"):
             info["ctx_mapper_pct"] = max(info.get("ctx_mapper_pct", 0), pct)
-            info["ctx_mapper_tokens"] = max(
-                info.get("ctx_mapper_tokens", 0), tokens)
+            info["ctx_mapper_tokens"] = info.get("ctx_mapper_tokens", 0) + tokens
+        elif agent.startswith("skeptic"):
+            info["ctx_skeptic_pct"] = max(info.get("ctx_skeptic_pct", 0), pct)
+            info["ctx_skeptic_tokens"] = info.get("ctx_skeptic_tokens", 0) + tokens
 
     return info
+
+
+# ─── Parsing rejections from the session log ────────────────────────────────────
+
+_REJECTION_RE = re.compile(
+    r"\*\*REJECTED\*\*\s*[—–-]\s*(.+)", re.MULTILINE
+)
+_REJECTION_SUBSYSTEM_RE = re.compile(
+    r"candidates/([^/\s]+)/", re.MULTILINE
+)
+
+
+def parse_rejections(log_dir: Path) -> dict[str, str]:
+    """Extracts rejection_reason from the session logs.
+
+    Returns {subsystem: reason} — the last rejection for each subsystem.
+    """
+    rejections: dict[str, str] = {}
+    for log_file in sorted(log_dir.glob("*_session*.log")):
+        if log_file.name.endswith((".stdout.log", ".stderr.log")):
+            continue
+        text = log_file.read_text(errors="replace")
+        rej_matches = list(_REJECTION_RE.finditer(text))
+        if not rej_matches:
+            continue
+        sub_matches = list(_REJECTION_SUBSYSTEM_RE.finditer(text))
+        subs = [m.group(1) for m in sub_matches]
+        if not subs:
+            continue
+        subsystem = subs[-1]
+        for m in rej_matches:
+            reason = m.group(1).strip()
+            if len(reason) > 500:
+                reason = reason[:500] + "…"
+            rejections[subsystem] = reason
+    return rejections
 
 
 # ─── Sync findings ──────────────────────────────────────────────────────────
@@ -374,11 +441,13 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_lead_pct=?, ctx_lead_tokens=?,
                     ctx_worker_pct=?, ctx_worker_tokens=?,
                     ctx_mapper_pct=?, ctx_mapper_tokens=?,
+                    ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
                     ended_at=?, exit_code=?, duration_sec=?
                   WHERE id=?""",
                 (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
+                 info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
                  info.get("ended_at"), info.get("exit_code"),
                  info.get("duration_sec", 0),
                  existing["id"]),
@@ -390,12 +459,14 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_lead_pct, ctx_lead_tokens,
                     ctx_worker_pct, ctx_worker_tokens,
                     ctx_mapper_pct, ctx_mapper_tokens,
+                    ctx_skeptic_pct, ctx_skeptic_tokens,
                     started_at, ended_at, exit_code, duration_sec)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, session_id,
                  info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
+                 info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
                  info.get("started_at"), info.get("ended_at"),
                  info.get("exit_code"), info.get("duration_sec", 0)),
             )
@@ -405,13 +476,120 @@ def sync_sessions(db: sqlite3.Connection, project: str,
     return added
 
 
+def sync_candidates(db: sqlite3.Connection, project: str,
+                    candidates_dir: Path,
+                    log_dir: Path | None = None) -> int:
+    """Syncs candidates (rejected by the skeptic) into findings with status rejected.
+
+    Skips empty directories (mkdir without description.md) and candidates
+    already present in findings as confirmed.
+    """
+    if not candidates_dir.exists():
+        return 0
+    added = 0
+    now = datetime.utcnow().isoformat(timespec="seconds")
+
+    rejections = parse_rejections(log_dir) if log_dir else {}
+
+    for entry in sorted(candidates_dir.iterdir()):
+        if not entry.is_dir():
+            continue
+        desc_file = entry / "description.md"
+        if not desc_file.exists():
+            continue
+
+        subsystem = entry.name
+        info = _read_finding(entry)
+        sev = info.get("severity")
+        conf = {c: info.get(c, 0) for c in CONF_COLUMNS}
+        conf_avg = _weighted_avg(conf)
+        reason = rejections.get(subsystem)
+
+        finding_id = (subsystem.upper().replace("SYSTEMD-", "")
+                      .replace("-", "") + "-CAND")
+
+        cur = db.execute(
+            """SELECT id, status FROM findings
+               WHERE project=? AND subsystem=?
+               AND status='confirmed'""",
+            (project, subsystem.removeprefix("systemd-")),
+        )
+        if cur.fetchone():
+            continue
+
+        cur = db.execute(
+            "SELECT id FROM findings WHERE project=? AND finding_id=?",
+            (project, finding_id),
+        )
+        existing = cur.fetchone()
+
+        if existing:
+            db.execute(
+                """UPDATE findings SET
+                    severity=?, bug_type=?, title=?, commit_hash=?,
+                    file_path=?, rejection_reason=?,
+                    conf_audit=?, conf_fuzzing=?,
+                    conf_format=?, conf_code_review=?,
+                    conf_guards=?, conf_trust=?,
+                    conf_repro=?, conf_evidence=?,
+                    conf_novelty=?, conf_severity=?,
+                    conf_avg=?, updated_at=?
+                  WHERE id=?""",
+                (sev, info.get("bug_type"), info.get("title"),
+                 info.get("commit_hash"), info.get("file_path"), reason,
+                 conf["conf_audit"], conf["conf_fuzzing"],
+                 conf["conf_format"], conf["conf_code_review"],
+                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_repro"], conf["conf_evidence"],
+                 conf["conf_novelty"], conf["conf_severity"],
+                 conf_avg, now,
+                 existing["id"]),
+            )
+        else:
+            found_at = None
+            try:
+                found_at = datetime.fromtimestamp(
+                    desc_file.stat().st_ctime
+                ).isoformat(timespec="seconds")
+            except OSError:
+                pass
+
+            db.execute(
+                """INSERT INTO findings
+                   (project, finding_id, subsystem, file_path,
+                    severity, bug_type, title, commit_hash,
+                    conf_audit, conf_fuzzing, conf_format, conf_code_review,
+                    conf_guards, conf_trust, conf_repro, conf_evidence,
+                    conf_novelty, conf_severity,
+                    conf_avg, status, rejection_reason, found_at, updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (project, finding_id, subsystem, info.get("file_path"),
+                 sev, info.get("bug_type"), info.get("title"),
+                 info.get("commit_hash"),
+                 conf["conf_audit"], conf["conf_fuzzing"],
+                 conf["conf_format"], conf["conf_code_review"],
+                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_repro"], conf["conf_evidence"],
+                 conf["conf_novelty"], conf["conf_severity"],
+                 conf_avg, "rejected", reason, found_at, now),
+            )
+            added += 1
+
+    db.commit()
+    return added
+
+
 def sync_project(db: sqlite3.Connection, project: str,
-                 findings_dir: Path, log_dir: Path | None = None) -> dict:
+                 findings_dir: Path, log_dir: Path | None = None,
+                 candidates_dir: Path | None = None) -> dict:
     nf = sync_findings(db, project, findings_dir)
+    nc = 0
+    if candidates_dir:
+        nc = sync_candidates(db, project, candidates_dir, log_dir=log_dir)
     ns = 0
     if log_dir:
         ns = sync_sessions(db, project, log_dir)
-    return {"new_findings": nf, "new_sessions": ns}
+    return {"new_findings": nf, "new_candidates": nc, "new_sessions": ns}
 
 
 # ─── Reaudit queue ──────────────────────────────────────────────────────────
