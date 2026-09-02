@@ -12,7 +12,8 @@ v0.0.5
 ┌────────────────────── INPUT DATA · set by a human ───────────────────────────┐
 │ ▣ list ........... what to audit + parallelism   active:qemu:4  (name[:N])   │
 │ ▣ deps/<project> . project build packages                (one file per projec│
-│ ▣ skills/ ........ methodology: fuzz-lead / fuzz-worker / fix-findings  (ro) │
+│ ▣ skills/ ........ methodology: fuzz-lead / fuzz-worker / mapper / skeptic   │
+│ ▣ config.env ..... knobs: models, timeouts, limits          (→ env in cont.) │
 │ ▣ ~/.claude/ ..... Claude subscription (.credentials.json)          — mount r│
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
@@ -32,14 +33,18 @@ v0.0.5
 │   1. parse_active_projects(list)  →  (name, N)                               │
 │   2. ensure_container(name, N) — for each project:                           │
 │        • creates host folders findings/ log/ workspace/  (chmod 777)         │
+│        • .research_done → not revived (RESEARCH_HOURS exhausted)             │
+│        • image stale → podman rm + recreation                                │
 │        • running → skip  ·  exited/created → podman start                    │
 │        • no container → podman run -d  +  Quadlet .container                 │
 │          env: PROJECT_NAME · SUBSYSTEM_PARALLELISM=N · CONTEXT_WINDOW · …    │
-│   3. report_findings() + report_session_health()   → to the log              │
-│   4. generate_report.py  →   ▣ report.html                                   │
+│          env (per-role models): CLAUDE_MODEL_WORKER / _MAPPER / _SKEPTIC     │
+│   3. sync_db() → research.db (findings + sessions + reaudit-queue)           │
+│   4. report_findings() + report_session_health()   → to the log              │
+│   5. generate_report.py  →   ▣ report.html                                   │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Quadlet ~/.config/containers/systemd/cfuzz-<p>.container:                    │
-│   Restart=no · Memory=4g · CPUQuota=200% · PidsLimit=256 · Tmpfs /tmp        │
+│   Restart=no · Memory=Ng · CPUQuota=N% · PidsLimit=256 · Tmpfs /tmp          │
 │   ⚠ no [Install]/WantedBy section → on boot it does NOT start by itself      │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
@@ -60,59 +65,166 @@ v0.0.5
 ║      • setpriv --reuid=1000 → drops root                                     ║
 ║           ▼   (--dangerously-skip-permissions forbidden as root)             ║
 ║ ② ▶ instance.py (uid 1000):  ONE claude process — the LEAD (fuzz-lead)       ║
-║      sessions ⟳ run_session → pause 60s → run_session (backoff on failures)  ║
-║      fix — one-shot mode (additional incomplete findings)                    ║
+║      sessions ⟳ run_session → pause → run_session (backoff on failures)      ║
+║      fix — one-shot mode                                                     ║
 ║           ▼                                                                  ║
 ║ ③   session = claude -p "/fuzz-lead <project>"  (WITHOUT /loop)              ║
-║      timeout 8 h: SIGTERM → 30 s → SIGKILL; usually finishes in ~10–15 min   ║
-║      (one subsystem batch), since synchronous apprentices can't be broken by ║
+║      timeout SESSION_HOURS (8h): SIGTERM → 30s → SIGKILL;                    ║
+║      usually finishes in ~10–15 min (one subsystem batch)                     ║
 ║           ▼                                                                  ║
-║ ④ ▶ LEAD (fuzz-lead):  memory = security-policy.md + progress.md             ║
-║      • selects N subsystems (interrupted ones first)                         ║
-║      • spawns APPRENTICES with the Agent tool — 1 subsystem each, synchronous║
-║      • judges candidates: adversarial check + dedup → findings/<ID>/         ║
-╟──────────────────────────────────────────────────────────────────────────────╢
-║ APPRENTICE (fuzz-worker) per subsystem:                                      ║
-║   code audit on HEAD (main search) → sanitizer confirmation →                ║
-║   fuzzing check → repro through the real interface → candidate in            ║
-║   candidates/<s>/ ;  progress checkpoint → subsystems/<s>.md (early and often║
+║ ④ ▶ LEAD (fuzz-lead) — coordinator, spawns 3 types of sub-agents:            ║
+║      memory = progress.md (session journal)                                   ║
+║                                                                              ║
+║      a. MAPPER (Agent, mapper skill):                                        ║
+║         • builds security-policy.md (attack map) from policy + knobs + CVE   ║
+║         • mode: pick → selects N subsystems for the batch                    ║
+║         • mode: update → updates statuses after the batch                    ║
+║         • priority: reaudit-queue > interrupted > new > ladder                ║
+║                                                                              ║
+║      b. APPRENTICES (Agent ×N, fuzz-worker skill, in parallel):              ║
+║         • code audit → guards check → sanitizer confirmation →                ║
+║           fuzzing → repro → candidate in candidates/<subsystem>/             ║
+║         • progress checkpoint → subsystems/<subsystem>.md                    ║
+║         • 4 confidence scores: conf_audit, conf_fuzzing, conf_repro,         ║
+║           conf_evidence (each 1–10)                                          ║
+║         • forbidden to spawn its own sub-agents                               ║
+║                                                                              ║
+║      c. SKEPTIC (Agent, skeptic skill):                                      ║
+║         • independent verification of each candidate                          ║
+║         • default stance: «the candidate is false»                           ║
+║         • 8 scores: conf_format, conf_code_review, conf_guards,              ║
+║           conf_trust, conf_repro, conf_evidence, conf_novelty,               ║
+║           conf_severity                                                      ║
+║         • any stage ≤ 2 → REJECTED, otherwise CONFIRMED                     ║
+║                                                                              ║
+║      The lead files CONFIRMED candidates into /app/findings/<SHORT_ID>/      ║
 ╟──────────────────────────────────────────────────────────────────────────────╢
 ║ observability:                                                               ║
-║   • _session_tailer → log/<ts>_session.log   (lead + [worker N] lines)       ║
-║   • once an hour: agents' context load → block in progress.md                ║
+║   • _session_tailer → log/<ts>_session.log                                   ║
+║       lead (no prefix) + [mapper] + [worker N] + [skeptic N]                 ║
+║   • ctx-metrics: context load per-role (lead/worker/mapper)                   ║
+║       once per CONTEXT_METRIC_INTERVAL (h) → block in progress.md            ║
+║       final metrics → [ctx-metrics] block at the end of session.log          ║
+║   • session_health.log: outcome/dur/rc/cause — one line per session          ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
                                        │                                        
                                        ▼                                        
-             each finding — a folder (5 files + attached session)
+             each finding — a folder (files + attached session)
                                        │                                        
                                        ▼                                        
 ┌───── FINDING · findings/<proj>/<SHORT_ID>/   (ID like SSL001 — NOT a CVE) ───┐
-│ ▣ fuzztarget.c ..... fuzzing target for the whole subsystem (.c/.cpp)        │
-│ ▣ repro.sh ......... self-sufficient reproduction script                     │
-│ ▣ asan.log ......... sanitizer output (or «NOT_REPRODUCED: reason»)          │
-│ ▣ code_location.txt  file:line + HEAD commit                                 │
-│ ▣ description.md ... Severity · threat model · component · recommendation    │
-│ ▣ session/ ......... session transcript: session.log + lead/worker-*.jsonl   │
+│                                                                              │
+│ Type A — Memory-safety (crash, OOB, UAF, overflow) — 5 files:               │
+│   ▣ fuzztarget.c ..... fuzzing target for the whole subsystem (.c/.cpp)      │
+│   ▣ repro.sh ......... self-sufficient reproduction script                   │
+│   ▣ asan.log ......... sanitizer output (or «NOT_REPRODUCED: reason»)        │
+│   ▣ code_location.txt  file:line + HEAD commit                               │
+│   ▣ description.md ... Severity · threat model · component · recommendation  │
+│                                                                              │
+│ Type B — Logical (path traversal, ordering, resource exhaustion) — 4 files:  │
+│   ▣ poc.sh (poc.py) .. self-sufficient PoC through the real interface        │
+│   ▣ evidence.log ..... real output under exploitation (not theoretical)       │
+│   ▣ code_location.txt  file:line + commit                                    │
+│   ▣ description.md ... Severity · threat model · component · recommendation  │
+│                                                                              │
+│ Common:                                                                      │
+│   ▣ session/ ......... transcript: session.log + lead/worker/mapper-*.jsonl  │
+│   ▣ description.md → confidence scores (worker 4 + skeptic 8 = 12 scores)   │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
                                        ▼                                        
                 orchestrator scans all findings/ every 600s
                                        │                                        
                                        ▼                                        
-┌────────────────── REPORT · generate_report.py → report.html ─────────────────┐
-│ • traversal of findings/ (empty folders — skip, resilient to PermissionError)│
-│ • detect_severity: «Severity: X», «**Severity**», «| table |», «## Severity» │
-│ • reproduced flag from asan.log (accounts for NOT_REPRODUCED)                │
-│ • report.html — dark UI, severity statistics                                 │
+┌────────────────── REPORT + DB ───────────────────────────────────────────────┐
+│ generate_report.py → report.html  (dark UI, severity statistics)             │
+│                                                                              │
+│ db.py → research.db  (SQLite, schema v9):                                    │
+│   ▣ meta ............ key-value (schema_version)                             │
+│   ▣ research ........ subsystem → file → status                              │
+│   ▣ findings ........ confidence across 10 stages + weighted average conf_avg│
+│   ▣ sessions ........ ctx-metrics per-role (lead/worker/mapper), duration     │
+│                                                                              │
+│ reaudit-queue: conf_avg ≤ 5 or a stage ≤ 3 → reaudit-queue.md in workspace  │
+│   mapper reads the queue and prioritizes reaudit before new targets          │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌────────────────── SESSION HEALTH DIAGNOSTICS ────────────────────────────────┐
+│ instance.py classifies each session:                                          │
+│   OK — rc=0, duration ≥ MIN_HEALTHY_SECS (120s)                              │
+│   TIMEOUT — ran the full SESSION_HOURS limit                                 │
+│   SHORT_FAIL — exited within seconds (quota, authorization, model)            │
+│   ERROR — rc≠0, but the duration is normal                                   │
+│                                                                              │
+│ Cause markers: QUOTA (session/usage/rate limit), AUTH (401, expired),         │
+│                  MODEL (unknown model, 404)                                   │
+│                                                                              │
+│ Backoff: after BACKOFF_AFTER (3) consecutive short failures —                │
+│   exponential backoff up to BACKOFF_MAX_SECS (1800s)                         │
+│   pause = RESTART_PAUSE × 2^(fail_count - BACKOFF_AFTER + 1)                 │
+│                                                                              │
+│ session_health.log: one line per session — outcome, dur, rc, cause, stderr    │
+│ The orchestrator report_session_health() shows the last 20 sessions per projec│
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌────────────────── CONFIDENCE (confidence) ───────────────────────────────────┐
+│                                                                              │
+│ WORKER (4 stages, set by fuzz-worker):                                       │
+│   conf_audit (×1.0)    — code audit / static                                 │
+│   conf_fuzzing (×1.0)  — fuzzing                                            │
+│   conf_repro (×1.5)    — reproduction                                        │
+│   conf_evidence (×1.0) — assessment of the ASAN/evidence log                 │
+│                                                                              │
+│ SKEPTIC (8 stages, set by skeptic; updates repro/evidence from worker):       │
+│   conf_format (×0.5)      — completeness of files                            │
+│   conf_code_review (×1.2) — code matches the description                     │
+│   conf_guards (×1.5)      — whether there is a guard in the call path        │
+│   conf_trust (×1.5)       — trust boundary and threat model                   │
+│   conf_repro (×1.5)       — ran repro/PoC clean                              │
+│   conf_evidence (×1.0)    — log from exactly this repro                      │
+│   conf_novelty (×1.0)     — alive on HEAD, not a duplicate                   │
+│   conf_severity (×0.8)    — severity matches the threat model                 │
+│                                                                              │
+│ conf_avg = Σ(score × weight) / Σ(weight)   over non-zero stages              │
+│ Any stage ≤ 2 → REJECTED. conf_avg ≤ 5 → into the reaudit queue.             │
+│ Scale: 1–2 not done, 3–4 superficial, 5–6 the basics, 7–8 thorough,          │
+│        9 exhaustively, 10 absolute confidence.                               │
 └──────────────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────── LIFECYCLE ────────────────────────────────────┐
-│ t=0  build → containers → [session = subsystem batch] → 60s → next → …       │
-│ continuity between sessions: progress.md · security-policy.md ·              │
-│                               subsystems/<s>.md · /memory                    │
+│ t=0  build → containers → [session = subsystem batch] → pause → next → …     │
+│                                                                              │
+│ one session: mapper(pick) → workers(N) → skeptic → mapper(update) → progress │
+│                                                                              │
+│ continuity between sessions:                                                 │
+│   progress.md · security-policy.md · subsystems/<s>.md · /memory             │
+│   reaudit-queue.md (generated by the orchestrator from research.db)          │
+│                                                                              │
+│ RESEARCH_HOURS: overall campaign ceiling (hours); persisted in                │
+│   logs/.research_started; on exhaustion → .research_done, the container is no│
+│   revived by the orchestrator. 0 or empty = no limit.                        │
 │                                                                              │
 │ after a reboot the containers and orchestrator do NOT start by themselves →  │
 │            start the orchestrator manually, its loop will bring up exited    │
 │ data (findings/ workspace/ log/) in host folders — survive a reboot          │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────── ENV (config.env → container) ─────────────────────┐
+│ PROJECT_NAME ............. project name (from list)                           │
+│ SUBSYSTEM_PARALLELISM .... N apprentices in parallel (from list, default 1)  │
+│ CLAUDE_MODEL ............. model for lead sessions (default claude-sonnet-4-6│
+│ CLAUDE_MODEL_WORKER ...... model for worker (empty = inherits CLAUDE_MODEL)  │
+│ CLAUDE_MODEL_MAPPER ...... model for mapper (empty = inherits)               │
+│ CLAUDE_MODEL_SKEPTIC ..... model for skeptic (empty = inherits)              │
+│ CLAUDE_MODE .............. fuzz (default) | fix                              │
+│ SESSION_HOURS ............ length of one session (default 8)                  │
+│ RESEARCH_HOURS ........... overall campaign ceiling (empty = ∞)              │
+│ RESTART_PAUSE ............ base pause between sessions, sec (default 60)     │
+│ CONTEXT_WINDOW ........... model window size, tokens (default 200000)        │
+│ CONTEXT_METRIC_INTERVAL .. ctx-metrics update frequency, sec (default 3600)  │
+│ BG_WAIT_CEILING_MS ....... ceiling for CLI background-task wait (default = se│
+│ MIN_HEALTHY_SECS ......... healthy-session threshold, sec (default 120)      │
+│ BACKOFF_AFTER ............ consecutive failures before backoff (default 3)   │
+│ BACKOFF_MAX_SECS ......... backoff ceiling, sec (default 1800)              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
