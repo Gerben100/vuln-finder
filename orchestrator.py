@@ -6,6 +6,7 @@ Persistence via Podman Quadlet (~/.config/containers/systemd/*.container).
 """
 import logging
 import os
+import re as _re
 import subprocess
 import sys
 import time
@@ -26,6 +27,7 @@ SYNC_INTERVAL = int(os.environ.get("SYNC_INTERVAL", "600"))   # cycle period, se
 CONTAINER_PREFIX = "cfuzz"
 MEMORY_GB = int(os.environ.get("MEMORY_GB", "4"))   # container memory limit, GB
 CPUS = int(os.environ.get("CPUS", "2"))             # container CPU limit, cores
+_SAFE_PROJECT_RE = _re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]*$')
 
 # Container-side knobs: identical for all containers, passed through into each
 # (podman -e and Quadlet Environment=), where instance.py reads them. To add a new
@@ -87,6 +89,9 @@ def parse_active_projects() -> list[tuple[str, int]]:
             status = parts[0]
             name = parts[1] if len(parts) > 1 else ""
             if status != "active" or not name:
+                continue
+            if not _SAFE_PROJECT_RE.match(name):
+                log.warning("list: invalid project name %r — skipping", name)
                 continue
             parallelism = DEFAULT_PARALLELISM
             if len(parts) > 2 and parts[2]:
@@ -231,11 +236,11 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
     log_host = LOG_DIR / project
     workspace_host = WORKSPACE_DIR / project
     findings_host.mkdir(parents=True, exist_ok=True)
-    findings_host.chmod(0o777)
+    findings_host.chmod(0o755)
     log_host.mkdir(parents=True, exist_ok=True)
-    log_host.chmod(0o777)
+    log_host.chmod(0o755)
     workspace_host.mkdir(parents=True, exist_ok=True)
-    workspace_host.chmod(0o777)
+    workspace_host.chmod(0o755)
 
     state = container_state(name)
     stale = bool(state) and container_image_stale(name)
@@ -325,7 +330,6 @@ def count_findings(project: str) -> dict:
         if desc.exists():
             text = desc.read_text(errors="replace")
             # We search only in the Severity: line, so we don't match "Critical Path" etc.
-            import re as _re
             m = _re.search(r'severity\s*:\s*(\w+)', text, _re.IGNORECASE)
             if m:
                 sev = m.group(1).upper()
