@@ -163,6 +163,8 @@ def load_all_findings() -> list[dict]:
         for entry in sorted(proj_dir.iterdir()):
             if not entry.is_dir():
                 continue
+            if not str(entry.resolve()).startswith(str(proj_dir.resolve())):
+                continue
             # Skip empty folders
             if not any(entry.iterdir()):
                 continue

@@ -265,6 +265,8 @@ def sync_findings(db: sqlite3.Connection, project: str,
     for entry in sorted(findings_dir.iterdir()):
         if not entry.is_dir():
             continue
+        if not str(entry.resolve()).startswith(str(findings_dir.resolve())):
+            continue
         finding_id = entry.name
 
         info = _read_finding(entry)

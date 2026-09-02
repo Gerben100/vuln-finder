@@ -325,6 +325,9 @@ def count_findings(project: str) -> dict:
     for entry in sorted(base.iterdir()):
         if not entry.is_dir():
             continue
+        if not str(entry.resolve()).startswith(str(base.resolve())):
+            log.warning("symlink escape in findings: %s — skipping", entry)
+            continue
         total += 1
         desc = entry / "description.md"
         if desc.exists():
