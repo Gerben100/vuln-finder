@@ -1,6 +1,6 @@
 ---
 name: fuzz-worker
-description: An APPRENTICE sub-agent. Investigates ONE subsystem: code audit → guard check → sanitizer confirmation → fuzzing → reproduction through a real interface → candidate draft in candidates/. Does not judge — the lead does that.
+description: An APPRENTICE sub-agent. Investigates ONE subsystem: code audit → guard check → sanitizer confirmation → fuzzing → candidate draft in candidates/. Does NOT write repro.sh/poc.sh — repro-worker does that.
 ---
 
 # Apprentice: research of a single subsystem
@@ -80,52 +80,52 @@ You do NOT decide what becomes a finding — that is the lead's job.
    - If there is libFuzzer/AFL — run mutation fuzzing for at least 5 minutes
      with a seed corpus from existing tests + your crafted inputs.
 
-8. **Reproduction through the real interface.** The requirements are —
-   [references/repro-requirements.md](references/repro-requirements.md). Run
-   cleanly in an empty directory before submission.
-
-9. **Severity scoring** — by the threat model, not by the fact of a crash. RCE/write → HIGH/CRITICAL;
+8. **Severity assessment** — per the threat model, not by the fact of a crash. RCE/write → HIGH/CRITICAL;
    OOB read/disclosure → MEDIUM; local non-trivial access → LOW. No threat
    threats → no higher than LOW. In `description.md` explicitly: who the attacker is, what they control, the path.
 
-10. **DoS exploitability check (mandatory).**
-    - Who is the actor? Authorized + valid input → **not a vulnerability** (check against
-      `security-policy.md`). Don't file it, even if the timeout can be worked around.
-    - Only beyond the trust boundary → launch a real instance, check that cancel does not
-      interrupts, measure the time, find the worst-case input.
+9. **DoS exploitability check (mandatory).**
+   - Who is the actor? Authorized + valid input → **not a vulnerability** (check against
+     `security-policy.md`). Don't file it, even if the timeout can be worked around.
+   - Only beyond the trust boundary → run a real instance, check that cancel doesn't
+     interrupts, measure the time, find the worst-case input.
 
-11. **You prepare the candidate** in `/app/workspace/candidates/<subsystem>/`. Choose the format
+10. **You prepare the candidate** in `/app/workspace/candidates/<subsystem>/`. Choose the format
     by defect type (details — `finding-format.md`):
 
-    **Memory-safety** (crash, OOB, UAF, overflow): 5 files —
-    `fuzztarget.c`, `repro.sh`, `asan.log`, `code_location.txt`, `description.md`.
+    **Memory-safety** (crash, OOB, UAF, overflow): 4 files —
+    `fuzztarget.c`, `code_location.txt`, `description.md`, `asan.log` (from the ASAN run of the harness).
 
     **Logical** (path traversal, ordering bug, resource exhaustion, validation bypass):
-    4 files — `poc.sh` (or `poc.py`), `evidence.log`, `code_location.txt`, `description.md`.
+    2 files — `code_location.txt`, `description.md`.
+
+    **You do NOT write `repro.sh` / `poc.sh`** — a separate `repro-worker` does that.
+    But you MUST describe the **reproduction path** in `description.md`: through which
+    interface, which command, which input data. This is the instruction for the repro-worker.
 
     Found several — a separate folder for each.
     **Only if the defect is real and exploitable.** Otherwise — «nothing + notes».
 
-12. **Per-stage confidence (mandatory).** At the end of the work assign four scores
+11. **Per-stage confidence (mandatory).** At the end of the work assign scores
     (1–10) in the checkpoint `subsystems/<subsystem>.md` and in the candidate's `description.md`:
 
     ```
     conf_audit:    N  — static analysis / code audit
     conf_fuzzing:  N  — fuzzing
-    conf_repro:    N  — final reproduction
-    conf_evidence: N  — score of the ASAN/evidence log (false positives)
     ```
+
+    `conf_repro` and `conf_evidence` are set by `repro-worker`.
 
     Scale for each stage:
 
-    | Score | Audit | Fuzzing | Repro | Evidence |
-    |------|-------|---------|-------|----------|
-    | 1–2 | Cursory read | Didn't run | Didn't run | Didn't analyze |
-    | 3–4 | Read the code, found inputs | Short run, little coverage | Builds, but unstable | Looked over the trace |
-    | 5–6 | Checked the main call paths | Wrote targets for the main inputs | Reproduces in a clean environment | Figured out the cause, error type |
-    | 7–8 | Checked guards and edge cases | Ran for a few minutes, covered branches | Stable, on HEAD | Ruled out a false positive |
-    | 9 | All paths, alternative configurations | Different corpora, mutations, > 10 min | Deterministic, minimal input | Confirmed the root cause in the code |
-    | 10 | Exhaustively, nothing missed | Full coverage, several engines | Automated check | 100% sure of correctness |
+    | Score | Audit | Fuzzing |
+    |------|-------|---------|
+    | 1–2 | Cursory read | Didn't run |
+    | 3–4 | Read the code, found inputs | Short run, little coverage |
+    | 5–6 | Checked the main call paths | Wrote targets for the main inputs |
+    | 7–8 | Checked guards and edge cases | Ran for a few minutes, covered branches |
+    | 9 | All paths, alternative configurations | Different corpora, mutations, > 10 min |
+    | 10 | Exhaustively, nothing missed | Full coverage, several engines |
 
     Score honestly — 10 means «absolutely sure», not «spent a lot of time».
 
@@ -152,4 +152,4 @@ with valid input; input from a trusted source; timeout interrupts.
 ## Language
 
 All text — in **RUSSIAN**. Function/file names and severity — as is.
-Templates: [templates/repro.sh](templates/repro.sh), [templates/description.md](templates/description.md).
+Template: [templates/description.md](templates/description.md).

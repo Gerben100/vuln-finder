@@ -7,7 +7,8 @@ Two formats depending on the defect type. The `session/` subfolder is added by
 
 ## Memory-safety (crash, OOB, UAF, overflow)
 
-The folder `/app/workspace/candidates/<subsystem>/` — **5 files**:
+The folder `/app/workspace/candidates/<subsystem>/` — **3 files from fuzz-worker**
+(repro-worker will add `repro.sh` and the final `asan.log`):
 
 ### 1. `fuzztarget.c` (or `.cpp`)
 
@@ -20,60 +21,40 @@ The bug found is only what the target has already caught.
 - Run the fuzzer for at least a few minutes before submitting.
 - A living artifact for future sessions, not part of the proof of a specific bug.
 
-### 2. `repro.sh`
+### 2. `code_location.txt`
 
-A self-contained script: clones the project, builds with ASAN, drives it to a crash
-through the **real interface**. Requirements —
-[repro-requirements.md](repro-requirements.md). The template —
-[../templates/repro.sh](../templates/repro.sh).
+`file:line` in the sources + exact commit.
 
-### 3. `asan.log`
-
-Sanitizer output from **exactly the current `repro.sh`**. Build with `-g
--fno-omit-frame-pointer`; in the trace — function names and `file:line`, not raw
-addresses. A plain build that crashes on a signal — acceptable (output of the same run).
-Did not reproduce — **do not write it up**.
-
-### 4. `code_location.txt`
-
-`file:line` in the sources + exact commit (the same as in `repro.sh`).
-
-### 5. `description.md`
+### 3. `description.md`
 
 The first line — `Severity: <LEVEL>` (canonical form, exactly so). Then: model
-threat model, component, description, recommendation. Skeleton —
-[../templates/description.md](../templates/description.md).
+threat model, component, description, recommendation, **reproduction path** (which
+interface, which command, which input data — instructions for the repro-worker).
+Template — [../templates/description.md](../templates/description.md).
+
+### repro-worker adds
+
+- `repro.sh` — a self-contained reproduction script
+- `asan.log` — from exactly the current `repro.sh`
 
 ---
 
 ## Logic finding (path traversal, ordering bug, resource exhaustion, validation bypass)
 
-The folder `/app/workspace/candidates/<subsystem>/` — **4 files**:
+The folder `/app/workspace/candidates/<subsystem>/` — **2 files from fuzz-worker**
+(repro-worker will add `poc.sh` and `evidence.log`):
 
-### 1. `poc.sh` (or `poc.py`)
-
-A self-contained PoC script: clones the project, builds it, demonstrates the effect
-through the project's **real interface** (a real daemon, CLI, API). Requirements
-for self-sufficiency — the same as for `repro.sh`
-([repro-requirements.md](repro-requirements.md)).
-
-The effect is **observable**: a file appeared outside the sandbox, a thread hung, memory
-grew, a response received/not received, privileges changed.
-
-### 2. `evidence.log`
-
-Real output under exploitation — from **exactly the current `poc.sh`**:
-journald, strace, `ls -la`, curl, diff, ps, `/proc/*/status`, etc.
-It must **prove** the effect, not describe it theoretically.
-
-Not allowed: hypothetical/expected output, output from another script,
-«ASAN not applicable, here is what should happen».
-
-### 3. `code_location.txt`
+### 1. `code_location.txt`
 
 `file:line` in the sources + exact commit.
 
-### 4. `description.md`
+### 2. `description.md`
 
 The first line — `Severity: <LEVEL>`. Then: threat model, component, description,
-recommendation. Skeleton — [../templates/description.md](../templates/description.md).
+recommendation, **reproduction path**.
+Template — [../templates/description.md](../templates/description.md).
+
+### repro-worker adds
+
+- `poc.sh` (or `poc.py`) — a self-contained PoC
+- `evidence.log` — real output from exactly the current `poc.sh`
