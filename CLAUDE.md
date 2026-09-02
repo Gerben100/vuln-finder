@@ -76,7 +76,7 @@ All parameters live in `config.env` (sourced by `start.sh`). Override at launch:
 
 To add a new parameter: add one line to `config.env` + one line to `CONTAINER_ENV` dict in `orchestrator.py`.
 
-**Note:** `CONTEXT_WINDOW` defaults to 1000000 in `config.env` but 200000 in `instance.py` fallback. When running via `start.sh`, `config.env` value takes precedence. The `instance.py` fallback only applies if env is not set (e.g., manual container runs).
+**Note:** `CONTEXT_WINDOW` defaults to 1000000 (synced between `config.env` and `instance.py`). When running via `start.sh`, `config.env` value takes precedence. The `instance.py` default only applies when env is not set (e.g., manual container runs).
 
 Project selection via `list` file (gitignored): `active:qemu:4` means audit qemu with 4 parallel workers.
 
