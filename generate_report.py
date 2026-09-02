@@ -197,7 +197,8 @@ def build_stats(findings: list[dict]) -> dict:
 # ─── HTML helpers ─────────────────────────────────────────────────────────────
 def esc(s: str) -> str:
     return (s.replace("&", "&amp;").replace("<", "&lt;")
-             .replace(">", "&gt;").replace('"', "&quot;"))
+             .replace(">", "&gt;").replace('"', "&quot;")
+             .replace("'", "&#x27;"))
 
 
 def md_to_html_simple(text: str, max_chars: int = 600) -> str:
