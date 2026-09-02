@@ -13,6 +13,7 @@ v0.0.6
 │ ▣ list ........... what to audit + parallelism   active:qemu:4  (name[:N])   │
 │ ▣ deps/<project> . project build packages                (one file per projec│
 │ ▣ skills/ ........ methodology: fuzz-lead / fuzz-worker / mapper / skeptic   │
+│ ▣ skills/shared/threat-model-rules.md  — shared threat-model rules (ro)      │
 │ ▣ config.env ..... knobs: models, timeouts, limits          (→ env in cont.) │
 │ ▣ ~/.claude/ ..... Claude subscription (.credentials.json)          — mount r│
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -32,7 +33,7 @@ v0.0.6
 │ MAIN LOOP  ⟳ every 600 s (SYNC_INTERVAL):                                    │
 │   1. parse_active_projects(list)  →  (name, N)                               │
 │   2. ensure_container(name, N) — for each project:                           │
-│        • creates host folders findings/ log/ workspace/  (chmod 777)         │
+│        • creates host folders findings/ log/ workspace/  (chmod 755)         │
 │        • .research_done → not revived (RESEARCH_HOURS exhausted)             │
 │        • image stale → podman rm + recreation                                │
 │        • running → skip  ·  exited/created → podman start                    │
@@ -78,7 +79,7 @@ v0.0.6
 ║      a. MAPPER (Agent, mapper skill):                                        ║
 ║         • builds security-policy.md (attack map) from policy + knobs + CVE   ║
 ║         • mode: pick → selects N subsystems for the batch                    ║
-║         • mode: update → updates statuses after the batch                    ║
+║         • status update after the batch — the lead does it directly via Edit  ║
 ║         • priority: reaudit-queue > interrupted > new > ladder                ║
 ║                                                                              ║
 ║      b. APPRENTICES (Agent ×N, fuzz-worker skill, in parallel):              ║
@@ -138,6 +139,8 @@ v0.0.6
                                        ▼                                        
 ┌────────────────── REPORT + DB ───────────────────────────────────────────────┐
 │ generate_report.py → report.html  (dark UI, severity statistics)             │
+│ severity.py — shared severity-parsing module, used by db.py,                 │
+│   orchestrator.py, generate_report.py                                        │
 │                                                                              │
 │ db.py → research.db  (SQLite, schema v9):                                    │
 │   ▣ meta ............ key-value (schema_version)                             │
@@ -194,7 +197,7 @@ v0.0.6
 ┌─────────────────────────────── LIFECYCLE ────────────────────────────────────┐
 │ t=0  build → containers → [session = subsystem batch] → pause → next → …     │
 │                                                                              │
-│ one session: mapper(pick) → workers(N) → skeptic → mapper(update) → progress │
+│ one session: mapper(pick) → workers(N) → skeptic → lead(update) → progress   │
 │                                                                              │
 │ continuity between sessions:                                                 │
 │   progress.md · security-policy.md · subsystems/<s>.md · /memory             │
@@ -220,11 +223,22 @@ v0.0.6
 │ SESSION_HOURS ............ length of one session (default 8)                  │
 │ RESEARCH_HOURS ........... overall campaign ceiling (empty = ∞)              │
 │ RESTART_PAUSE ............ base pause between sessions, sec (default 60)     │
-│ CONTEXT_WINDOW ........... model window size, tokens (default 200000)        │
+│ CONTEXT_WINDOW ........... model window size, tokens (default 1000000)       │
 │ CONTEXT_METRIC_INTERVAL .. ctx-metrics update frequency, sec (default 3600)  │
 │ BG_WAIT_CEILING_MS ....... ceiling for CLI background-task wait (default = se│
 │ MIN_HEALTHY_SECS ......... healthy-session threshold, sec (default 120)      │
 │ BACKOFF_AFTER ............ consecutive failures before backoff (default 3)   │
 │ BACKOFF_MAX_SECS ......... backoff ceiling, sec (default 1800)              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌────────────────── TESTS ─────────────────────────────────────────────────────┐
+│ tests/         — pytest suite (84 test cases)                                │
+│ pyproject.toml — pytest config + dependencies                                │
+│                                                                              │
+│ Modules covered: db.py, orchestrator.py, generate_report.py,                 │
+│   instance.py (classify_cause, build_prompt, ctx_total, detect_role),        │
+│   severity.py                                                                │
+│                                                                              │
+│ Run: python3 -m pytest tests/ -v                                             │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
