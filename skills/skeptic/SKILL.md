@@ -1,6 +1,6 @@
 ---
 name: skeptic
-description: An independent skeptic-verifier. Receives the path to a candidate, tries to REFUTE it. Re-reads the sources, runs repro.sh, checks the format. Returns CONFIRMED or REJECTED + reason. Never run by the same agent that found the candidate.
+description: An independent skeptic-verifier. Receives the path to a candidate, tries to REFUTE it. Re-reads the sources, runs repro.sh, and if the repro is broken — calls repro-worker to fix it. Returns CONFIRMED or REJECTED + reason. Never run by the same agent that found the candidate.
 ---
 
 # Skeptic: independent verification of a candidate
@@ -37,8 +37,14 @@ Read all files in the folder. Determine the finding type:
 - `description.md` — first line `Severity: <LEVEL>`
 
 The file is missing or empty → **conf_format: 1–2**.
-`Severity:` not in canonical form → **conf_format: 1–2**.
+`Severity:` not in canonical form → **conf_format: 3–5** (note what to fix).
 Everything in place and correct → **conf_format: 8–10**.
+
+**Formatting errors are NOT grounds for REJECTED.** If the format is wrong but the bug
+is real — fix `description.md` yourself (move `Severity:` to the first line,
+fill in the missing fields) and set conf_format based on the corrected file.
+Regenerate `asan.log`/`evidence.log` if it is from a different run — run
+`repro.sh`/`poc.sh` and save the output. REJECTED — only when the bug is not real.
 
 ## Step 2. Check the source code YOURSELF — don't trust the description
 
@@ -88,9 +94,16 @@ The entry is beyond the trust boundary, the actor is untrusted → **conf_trust:
    - Memory-safety: ASAN/UBSAN crash or a signal-based crash (exit ≥ 128)
    - Logic: an observable effect (a file appeared in the wrong place, a thread hung, memory
      grew, response received/not received)
-5. The script failed at the build → **conf_repro: 1–2**.
-   The script did not reproduce the effect → **conf_repro: 1–2**.
-   Forbidden pattern (hand-written driver, `#include source.c`,
+5. **If the repro does not work — call the repro-worker to fix it.**
+   Spawn an `Agent` with the instruction: «Read the repro-worker skill
+   (`/app/workspace/.claude/skills/repro-worker/SKILL.md`). Fix
+   repro.sh/poc.sh for the candidate in `/app/workspace/candidates/<subsystem>/`.
+   Problem: <describe exactly what broke — build error, no crash, wrong
+   path, etc.>»
+   If `$CLAUDE_MODEL_REPRO` is non-empty — pass the `model` parameter to Agent.
+   After the repro-worker returns — **rerun the repro from scratch** (items 1–4).
+   If after fixing it still doesn't reproduce → **conf_repro: 1–2**.
+6. A forbidden pattern (self-written driver, `#include source.c`,
    stub/mock, a direct call to an internal function, manual structures) →
    **conf_repro: 1–2** (specify the pattern).
    Reproduces stably in a clean environment → **conf_repro: 8–10**.
@@ -98,7 +111,9 @@ The entry is beyond the trust boundary, the actor is untrusted → **conf_trust:
 ## Step 6. Check the ASAN/evidence log
 
 - `asan.log` / `evidence.log` — from **this exact** `repro.sh`/`poc.sh`?
-  Hypothetical/expected/from a different build → **conf_evidence: 1–2**.
+  If the log is from a different build/run — **regenerate it**: run `repro.sh`/`poc.sh`,
+  save the output to `asan.log`/`evidence.log`. Score based on the regenerated one.
+  A hypothetical/expected log without a real run → **conf_evidence: 1–2**.
 - Memory-safety: the trace has function names and `file:line`, not raw addresses.
 - Logical: evidence.log has real output demonstrating the effect.
 - The log is correct, from the current repro → **conf_evidence: 8–10**.
@@ -133,8 +148,10 @@ conf_novelty:     N
 conf_severity:    N
 ```
 
-**Rule:** any stage ≤ 2 → **REJECTED** (state the stage and reason).
-All stages ≥ 3 → **CONFIRMED**.
+**Rule:** any **essential** stage ≤ 2 → **REJECTED** (state the stage and reason).
+Essential stages: code_review, guards, trust, repro, evidence, novelty, severity.
+`conf_format` — **NOT essential**: you fix formatting errors yourself (see step 1).
+All essential stages ≥ 3 → **CONFIRMED**.
 
 When in doubt — lower the score. Better to miss a real finding than to let a false one through.
 
