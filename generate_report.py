@@ -131,7 +131,7 @@ def load_finding(path: Path) -> dict:
     desc_file = path / "description.md"
     if desc_file.exists():
         try:
-            text = desc_file.read_text(errors="replace")
+            text = desc_file.read_text(errors="replace")[:1_048_576]
             finding["description"] = text
             finding["severity"] = detect_severity(text)
             # First non-heading line as title

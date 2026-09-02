@@ -328,7 +328,7 @@ def count_findings(project: str) -> dict:
         total += 1
         desc = entry / "description.md"
         if desc.exists():
-            text = desc.read_text(errors="replace")
+            text = desc.read_text(errors="replace")[:1_048_576]
             # We search only in the Severity: line, so we don't match "Critical Path" etc.
             m = _re.search(r'severity\s*:\s*(\w+)', text, _re.IGNORECASE)
             if m:

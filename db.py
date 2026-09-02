@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 SCHEMA_VERSION = 9
+_MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
 SCHEMA = """\
 CREATE TABLE IF NOT EXISTS meta (
@@ -237,7 +238,7 @@ def _read_finding(entry: Path) -> dict:
     info: dict = {}
     desc_file = entry / "description.md"
     if desc_file.exists():
-        info = _parse_description(desc_file.read_text(errors="replace"))
+        info = _parse_description(desc_file.read_text(errors="replace")[:_MAX_DESC_SIZE])
 
     loc_file = entry / "code_location.txt"
     if loc_file.exists():

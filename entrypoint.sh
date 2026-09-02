@@ -39,6 +39,14 @@ for f in settings.json settings.local.json; do
     [ -f "/app/claude-auth/$f" ] && cp "/app/claude-auth/$f" "/app/workspace/.claude/$f" && chmod 644 "/app/workspace/.claude/$f" || true
 done
 
+# Protection against a symlink attack: the agent could create .claude as a symlink in the persistent
+# workspace. If it's a symlink — we delete and recreate it as a regular directory.
+if [ -L /app/workspace/.claude ]; then
+    echo "[entrypoint] SECURITY: .claude is a symlink — removing"
+    rm -f /app/workspace/.claude
+    mkdir -p /app/workspace/.claude
+fi
+
 # Skills (fuzz-lead/fuzz-worker/fix-findings) from the read-only mount → into
 # workspace/.claude/skills, from which the single claude process of the lead
 # (HOME=/app/workspace) picks them up. Rebuilt on every start
