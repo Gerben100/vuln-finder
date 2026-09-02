@@ -94,15 +94,8 @@ You do NOT decide what becomes a finding — that is the lead's job.
     - Only beyond the trust boundary → launch a real instance, check that cancel does not
       interrupts, measure the time, find the worst-case input.
 
-11. **You prepare the candidate** in `/app/workspace/candidates/<subsystem>/`. Choose the format
-    by defect type (details — `finding-format.md`):
-
-    **Memory-safety** (crash, OOB, UAF, overflow): 5 files —
-    `fuzztarget.c`, `repro.sh`, `asan.log`, `code_location.txt`, `description.md`.
-
-    **Logical** (path traversal, ordering bug, resource exhaustion, validation bypass):
-    4 files — `poc.sh` (or `poc.py`), `evidence.log`, `code_location.txt`, `description.md`.
-
+11. **You prepare the candidate** in `/app/workspace/candidates/<subsystem>/`. The format
+    and the list of files — [references/finding-format.md](references/finding-format.md).
     Found several — a separate folder for each.
     **Only if the defect is real and exploitable.** Otherwise — «nothing + notes».
 
