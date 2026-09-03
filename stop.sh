@@ -77,10 +77,10 @@ container_init_pid() {
 
 # ─── 2. Stop cfuzz-* containers ─────────────────────────────────────────
 head "containers"
-mapfile -t CONTAINERS < <(podman ps -a --filter "name=cfuzz-" --format '{{.Names}}' 2>/dev/null)
+mapfile -t CONTAINERS < <(podman ps --filter "name=cfuzz-" --filter "status=running" --format '{{.Names}}' 2>/dev/null)
 
 if [ "${#CONTAINERS[@]}" -eq 0 ]; then
-    log "no cfuzz-* containers"
+    log "no running cfuzz-* containers"
 else
     for name in "${CONTAINERS[@]}"; do
         log "→ $name"
@@ -88,8 +88,10 @@ else
         # we record the init's host PID BEFORE the stop attempt (podman may forget it later)
         init_pid="$(container_init_pid "$name" || true)"
 
-        # (a) normal attempt
-        podman stop -t 15 "$name" >/dev/null 2>&1
+        # (a) normal stop: podman stop sends SIGTERM → waits → SIGKILL
+        #     from the host, where the container's init is NOT immune → kills the whole tree
+        #     (instance.py, claude, workers)
+        podman stop -t 10 "$name" >/dev/null 2>&1
 
         state="$(podman inspect -f '{{.State.Status}}' "$name" 2>/dev/null || echo gone)"
         if [ "$state" = "exited" ] || [ "$state" = "gone" ]; then
@@ -121,7 +123,7 @@ head "check"
 log "containers:"
 podman ps -a --filter "name=cfuzz-" --format '   {{.Names}}\t{{.Status}}' 2>/dev/null | grep . || log "   none"
 
-leftover="$(ps -eo pid,cmd 2>/dev/null | grep -E 'orchestrator\.py|/app/instance\.py|fuzz_[a-z0-9]+_asan' | grep -v grep || true)"
+leftover="$(ps -eo pid,cmd 2>/dev/null | grep -E 'orchestrator\.py|/app/instance\.py|fuzz_[a-z0-9]+_asan|claude.*fuzz-lead' | grep -v grep || true)"
 log "live project processes:"
 if [ -n "$leftover" ]; then
     printf '%s\n' "$leftover" | sed 's/^/   ⚠ /'

@@ -23,11 +23,14 @@ whether it is beyond the trust boundary.>
 
 <How to fix.>
 
+## Reproduction path
+
+<Through which interface/binary/API, which command, which input data.
+This is an instruction for repro-worker to write repro.sh/poc.sh.>
+
 ## Confidence
 
 ```
 conf_audit:    <1-10>
 conf_fuzzing:  <1-10>
-conf_repro:    <1-10>
-conf_evidence: <1-10>
 ```

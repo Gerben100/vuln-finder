@@ -1,6 +1,6 @@
 ---
 name: fuzz-worker
-description: An APPRENTICE sub-agent. Investigates ONE subsystem: code audit → guard check → sanitizer confirmation → fuzzing → reproduction through a real interface → candidate draft in candidates/. Does not judge — the lead does that.
+description: An APPRENTICE sub-agent. Investigates ONE subsystem: code audit → guard check → sanitizer confirmation → fuzzing → candidate draft in candidates/. Does NOT write repro.sh/poc.sh — repro-worker does that.
 ---
 
 # Apprentice: research of a single subsystem
@@ -81,33 +81,29 @@ You do NOT decide what becomes a finding — that is the lead's job.
    - If there is libFuzzer/AFL — run mutation fuzzing for at least 5 minutes
      with a seed corpus from existing tests + your crafted inputs.
 
-8. **Reproduction through the real interface.** The requirements are —
-   [references/repro-requirements.md](references/repro-requirements.md). Run
-   cleanly in an empty directory before submission.
-
-9. **Severity scoring** — by the threat model, not by the fact of a crash. RCE/write → HIGH/CRITICAL;
+8. **Severity assessment** — per the threat model, not by the fact of a crash. RCE/write → HIGH/CRITICAL;
    OOB read/disclosure → MEDIUM; local non-trivial access → LOW. No threat
    threats → no higher than LOW. In `description.md` explicitly: who the attacker is, what they control, the path.
 
-10. **DoS exploitability check (mandatory).**
-    - Who is the actor? Check against [threat-model-rules](../shared/threat-model-rules.md).
-    - Only beyond the trust boundary → launch a real instance, check that cancel does not
-      interrupts, measure the time, find the worst-case input.
+9. **DoS exploitability check (mandatory).**
+   - Who is the actor? Check against [threat-model-rules](../shared/threat-model-rules.md).
+   - Only beyond the trust boundary → run a real instance, check that cancel doesn't
+     interrupts, measure the time, find the worst-case input.
 
-11. **You prepare the candidate** in `/app/workspace/candidates/<subsystem>/`. The format
+10. **You prepare the candidate** in `/app/workspace/candidates/<subsystem>/`. The format
     and the list of files — [references/finding-format.md](references/finding-format.md).
     Found several — a separate folder for each.
     **Only if the defect is real and exploitable.** Otherwise — «nothing + notes».
 
-12. **Per-stage confidence (mandatory).** At the end of the work assign four scores
+11. **Per-stage confidence (mandatory).** At the end of the work assign scores
     (1–10) in the checkpoint `subsystems/<subsystem>.md` and in the candidate's `description.md`:
 
     ```
     conf_audit:    N  — static analysis / code audit
     conf_fuzzing:  N  — fuzzing
-    conf_repro:    N  — final reproduction
-    conf_evidence: N  — score of the ASAN/evidence log (false positives)
     ```
+
+    `conf_repro` and `conf_evidence` are set by `repro-worker`.
 
     Scale for each stage:
 

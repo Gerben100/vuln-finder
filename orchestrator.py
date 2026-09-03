@@ -40,10 +40,11 @@ CONTAINER_ENV = {
     "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", ""),
     "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),
     "BG_WAIT_CEILING_MS":      os.environ.get("BG_WAIT_CEILING_MS", ""),
-    "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6"),
-    "CLAUDE_MODEL_WORKER":     os.environ.get("CLAUDE_MODEL_WORKER", ""),
-    "CLAUDE_MODEL_MAPPER":     os.environ.get("CLAUDE_MODEL_MAPPER", ""),
-    "CLAUDE_MODEL_SKEPTIC":    os.environ.get("CLAUDE_MODEL_SKEPTIC", ""),
+    "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-opus-5"),
+    "CLAUDE_MODEL_WORKER":     os.environ.get("CLAUDE_MODEL_WORKER", "claude-opus-5"),
+    "CLAUDE_MODEL_REPRO":      os.environ.get("CLAUDE_MODEL_REPRO", "claude-opus-4-6"),
+    "CLAUDE_MODEL_MAPPER":     os.environ.get("CLAUDE_MODEL_MAPPER", "claude-opus-5"),
+    "CLAUDE_MODEL_SKEPTIC":    os.environ.get("CLAUDE_MODEL_SKEPTIC", "claude-opus-4-6"),
     "CLAUDE_MODE":             os.environ.get("CLAUDE_MODE", "fuzz"),
     "CLAUDE_PROXY":            os.environ.get("CLAUDE_PROXY", ""),
     "MIN_HEALTHY_SECS":        os.environ.get("MIN_HEALTHY_SECS", "120"),
@@ -396,16 +397,37 @@ def generate_report() -> None:
         log.warning("Report generation error:\n%s", r.stderr[:500])
 
 
+# ─── Sync candidates from container ──────────────────────────────────────────
+REJECTED_DIR = BASE_DIR / "rejected"
+
+
+def sync_candidates_from_container(project: str) -> None:
+    """podman cp candidates/ from the container to the host (into rejected/)."""
+    name = container_name(project)
+    if container_state(name) not in ("running", "exited"):
+        return
+    host_dir = REJECTED_DIR / project
+    host_dir.mkdir(parents=True, exist_ok=True)
+    r = _podman("cp", f"{name}:/app/workspace/candidates/.", str(host_dir))
+    if r.returncode != 0 and "no such file" not in r.stderr.lower():
+        log.warning("podman cp candidates %s: %s", project, r.stderr.strip())
+
+
 # ─── DB sync ─────────────────────────────────────────────────────────────────
 def sync_db(projects: list[str]) -> None:
     try:
         db = research_db.open_db(DB_PATH)
         for p in projects:
+            sync_candidates_from_container(p)
+            cand_dir = REJECTED_DIR / p
             stats = research_db.sync_project(
                 db, p, findings_dir=FINDINGS_DIR / p,
-                log_dir=LOG_DIR / p)
+                log_dir=LOG_DIR / p,
+                candidates_dir=cand_dir if cand_dir.exists() else None)
             if stats["new_findings"]:
                 log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
+            if stats.get("new_candidates"):
+                log.info("  DB %-20s  +%d candidates (rejected)", p, stats["new_candidates"])
             if stats.get("new_sessions"):
                 log.info("  DB %-20s  +%d sessions", p, stats["new_sessions"])
             n = research_db.write_reaudit_queue(
