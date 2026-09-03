@@ -154,7 +154,7 @@ libssl-devel
 
 Containers run with `--network host` (agent needs internet for `git clone` and API access). AI agents run with `--dangerously-skip-permissions` (arbitrary command execution). `sudo` inside the container is passwordless and unrestricted (`NOPASSWD: ALL`) — agents install arbitrary build dependencies for the audited project themselves.
 
-**Isolated:** memory (cgroup), PIDs (limit 256), /tmp (noexec tmpfs 512MB), credentials (copied, not bind-mounted for write).
+**Isolated:** memory (cgroup), PIDs, /tmp (noexec tmpfs), credentials (copied, not bind-mounted for write). All four ceilings are `config.env` knobs: `MEMORY_GB`, `CPUS`, `PIDS_LIMIT`, `TMPFS_SIZE_MB`.
 
 **Not isolated:** network (host stack), filesystem within container (agent has full access).
 

@@ -26,8 +26,10 @@ WORKSPACE_DIR = BASE_DIR / "workspace"
 IMAGE = os.environ.get("IMAGE", "localhost/claude-fuzz:latest")
 SYNC_INTERVAL = int(os.environ.get("SYNC_INTERVAL", "600"))   # cycle period, sec
 CONTAINER_PREFIX = "cfuzz"
-MEMORY_GB = int(os.environ.get("MEMORY_GB", "4"))   # container memory limit, GB
-CPUS = int(os.environ.get("CPUS", "2"))             # container CPU limit, cores
+MEMORY_GB = int(os.environ.get("MEMORY_GB", "20"))  # container memory limit, GB
+CPUS = int(os.environ.get("CPUS", "10"))            # container CPU limit, cores
+PIDS_LIMIT = int(os.environ.get("PIDS_LIMIT", "1280"))       # process ceiling
+TMPFS_SIZE_MB = int(os.environ.get("TMPFS_SIZE_MB", "2560")) # tmpfs on /tmp, MB
 _SAFE_PROJECT_RE = _re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]*$')
 
 # Container-side knobs: identical for all containers, passed through into each
@@ -199,10 +201,10 @@ DNS=127.0.0.53
 
 # Security
 SecurityLabelDisable=true
-Tmpfs=/tmp:rw,noexec,nosuid,size=512m
+Tmpfs=/tmp:rw,noexec,nosuid,size={TMPFS_SIZE_MB}m
 
 # Resources
-PidsLimit=256
+PidsLimit={PIDS_LIMIT}
 Memory={MEMORY_GB}g
 
 # Volumes
@@ -294,8 +296,8 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
         "--network", "host",
         "--dns=127.0.0.53",
         # ── Security ──────────────────────────────────────────────
-        "--tmpfs", "/tmp:rw,noexec,nosuid,size=512m",
-        "--pids-limit", "256",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,size={TMPFS_SIZE_MB}m",
+        "--pids-limit", str(PIDS_LIMIT),
         f"--memory={MEMORY_GB}g",
         f"--cpus={CPUS}",
         # ── Volumes ──────────────────────────────────────────────────────

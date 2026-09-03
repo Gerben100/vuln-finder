@@ -45,7 +45,7 @@ v0.0.7
 │   5. generate_report.py  →   ▣ report.html                                   │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Quadlet ~/.config/containers/systemd/cfuzz-<p>.container:                    │
-│   Restart=no · Memory=Ng · CPUQuota=N% · PidsLimit=256 · Tmpfs /tmp          │
+│   Restart=no · Memory=Ng · CPUQuota=N% · PidsLimit=N · Tmpfs /tmp            │
 │   ⚠ no [Install]/WantedBy section → on boot it does NOT start by itself      │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
@@ -57,8 +57,8 @@ v0.0.7
                                        │                                        
                                        ▼                                        
 ╔═══════════════════════ CONTAINER · example cfuzz-qemu ═══════════════════════╗
-║ LIMITS: no-new-privileges · pids 256 · mem 4G · cpus 2 · network=host        ║
-║         tmpfs /tmp (noexec,nosuid,512m)   — /tmp is lost on restart          ║
+║ LIMITS: no-new-privileges · pids 1280 · mem 20G · cpus 10 · network=host     ║
+║         tmpfs /tmp (noexec,nosuid,2560m)   — /tmp is lost on restart         ║
 ╟──────────────────────────────────────────────────────────────────────────────╢
 ║ ① ▶ entrypoint.sh  (root)                                                    ║
 ║      • installs deps.list:  apt-get -d  →  rpm --noscripts  (union-FS workaro║
