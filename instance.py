@@ -160,17 +160,30 @@ def _detect_role(jsonl_path: Path) -> str:
                     elif isinstance(content, str):
                         text = content
                 low = text.lower()
-                # we check repro-worker FIRST: its prompt contains the substring
-                # "worker", and without this branch it was detected as apprentice — its
-                # context leaked into worker metrics, and in the log it appeared as [worker N].
-                if "repro-worker" in low or "skills/repro-worker" in low:
-                    return "repro"
-                if "fuzz-worker" in low:
-                    return "worker"
-                if "skeptic" in low or "skeptic" in low:
-                    return "skeptic"
-                if "mapper skill" in low or "skills/mapper" in low:
-                    return "mapper"
+                # We determine the role by which skill it was told to read. The anchor —
+                # the path skills/<role>/SKILL.md: it's unambiguous. A bare substring
+                # can't be used — the fuzz-worker prompt mentions in its body both
+                # "repro-worker", and "skeptic" (pipeline description), which caused
+                # the apprentice was detected as repro and its context leaked into the wrong role.
+                for needle, role in (
+                    ("skills/repro-worker", "repro"),
+                    ("skills/fuzz-worker", "worker"),
+                    ("skills/skeptic", "skeptic"),
+                    ("skills/mapper", "mapper"),
+                ):
+                    if needle in low:
+                        return role
+                # Fallback if the skill path didn't make it into the message:
+                # the phrase «<role> skill» or «<role> skill». Same order —
+                # we check repro and fuzz before parsing single words.
+                for needle, role in (
+                    ("repro-worker skill", "repro"), ("repro-worker skill", "repro"),
+                    ("fuzz-worker skill", "worker"), ("fuzz-worker skill", "worker"),
+                    ("skeptic skill", "skeptic"), ("skeptic skill", "skeptic"),
+                    ("mapper skill", "mapper"), ("mapper skill", "mapper"),
+                ):
+                    if needle in low:
+                        return role
                 return "worker"
     except (OSError, json.JSONDecodeError):
         pass

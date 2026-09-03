@@ -1,6 +1,7 @@
 # Generated outputs
 report.html
 research.db
+research-report.db
 research.db-wal
 research.db-shm
 
@@ -12,6 +13,12 @@ log/*.out
 log/*.log
 # Containers' working copies: source clones, built fuzzers, .claude creds
 workspace/
+
+# Archive of completed campaigns: gigabytes of fuzzing artifacts
+archive/
+
+# Candidates rejected by the skeptic (the orchestrator fetches them via podman cp)
+rejected/
 
 # Findings archives (never commit — huge binaries)
 *.tar.gz

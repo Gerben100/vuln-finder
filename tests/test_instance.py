@@ -114,6 +114,24 @@ class TestDetectRoleRepro:
         p = self._jsonl(tmp_path, "Work per fuzz-worker, return candidates/foo/")
         assert instance._detect_role(p) == "worker"
 
+    def test_worker_prompt_mentioning_repro_in_body(self, tmp_path):
+        # Regression: the real fuzz-worker prompt reads its own skill, but in the body
+        # the guide mentions repro-worker and skeptic. The role — by the skill path,
+        # which is read, not by a random mention.
+        p = self._jsonl(
+            tmp_path,
+            "Read the fuzz-worker skill: /app/workspace/.claude/skills/fuzz-worker/SKILL.md\n"
+            "repro.sh/poc.sh is not your job — repro-worker writes them, "
+            "and the skeptic verifies.")
+        assert instance._detect_role(p) == "worker"
+
+    def test_skeptic_path_wins_over_repro_mention(self, tmp_path):
+        p = self._jsonl(
+            tmp_path,
+            "Read the skeptic skill (/app/workspace/.claude/skills/skeptic/SKILL.md). "
+            "If repro is broken — call repro-worker.")
+        assert instance._detect_role(p) == "skeptic"
+
     def test_skeptic_spawned_repro(self, tmp_path):
         p = self._jsonl(
             tmp_path,
