@@ -1,19 +1,17 @@
 ---
 name: mapper
-description: Builds and updates the attack map (security-policy.md). Called by the lead (fuzz-lead) as an Agent in two modes: `pick` — pick subsystems for a batch, `update` — update statuses after a batch. The project is passed as an argument.
+description: Builds the attack map (security-policy.md) and picks subsystems for a batch. Called by the lead (fuzz-lead) as an Agent with `mode: pick`. The lead updates statuses after a batch itself. The project is passed as an argument.
 ---
 
 # Attack map
 
-You own **`security-policy.md`** — the single source of truth about the attack
-surface and audit coverage. The lead (fuzz-lead) calls you as an Agent and **does not read
-security-policy.md yourself** — you are its only interface to the map.
+You build and maintain **`security-policy.md`** — the single source of truth about
+the attack surface and audit coverage. The lead (fuzz-lead) invokes you as an Agent,
+to get targets for the batch; it itself only writes the final statuses into the map
+of subsystems after the batch (a simple replacement of `Status:` via Edit) — builds and
+only the mapper rethinks the map.
 
-## Modes
-
-You are called with one of two modes in the prompt:
-
-### `pick` mode — select targets for a batch
+## `pick` mode — select targets for a batch
 
 **Input:** the prompt contains `mode: pick`, the number of subsystems `N`, the project name.
 
@@ -118,33 +116,6 @@ NO_TARGETS
 ```
 
 If there are no targets — return `NO_TARGETS` and the reason (the ladder is exhausted, HEAD unchanged, etc.).
-
-### `update` mode — update statuses after a batch
-
-**Input:** the prompt contains `mode: update` and the batch results in the format:
-
-```
-RESULTS:
----
-subsystem: <name>
-status: CLOSED | INTERRUPTED
-finding_id: <ID if present>
-severity: <severity if present>
-conf_avg: <number>
-conf_min: <number>
-notes: <summary>
-conf_audit: N  conf_fuzzing: N  conf_repro: N  conf_evidence: N
-conf_format: N  conf_code_review: N  conf_guards: N  conf_trust: N
-conf_novelty: N  conf_severity: N
----
-```
-
-**What you do:**
-
-1. You read `security-policy.md`.
-2. You update `Status:` and `Outcome:` for each subsystem from the results.
-3. You write the updated `security-policy.md`.
-4. You return `UPDATED: N subsystems` with a brief confirmation.
 
 ## Entry format in the map
 

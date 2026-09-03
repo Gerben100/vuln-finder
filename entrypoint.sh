@@ -48,7 +48,7 @@ for f in settings.json settings.local.json; do
     [ -f "/app/claude-auth/$f" ] && cp "/app/claude-auth/$f" "/app/workspace/.claude/$f" && chmod 644 "/app/workspace/.claude/$f" || true
 done
 
-# Skills (fuzz-lead/fuzz-worker/fix-findings) from the read-only mount → into
+# Skills (fuzz-lead/mapper/fuzz-worker/repro-worker/skeptic) from the read-only mount → into
 # workspace/.claude/skills, from which the single claude process of the lead
 # (HOME=/app/workspace) picks them up. Rebuilt on every start
 # of the container, so editing skills on the host = podman restart.

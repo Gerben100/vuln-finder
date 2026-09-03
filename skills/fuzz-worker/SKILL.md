@@ -136,4 +136,5 @@ fixed on HEAD; timeout interrupts.
 - `subsystems/<subsystem>/` — artifacts (corpus, builds, PoC). Not in `/tmp`.
 - You do not touch `security-policy.md` and `progress.md`.
 
-Templates: [templates/repro.sh](templates/repro.sh), [templates/description.md](templates/description.md).
+Template: [templates/description.md](templates/description.md).
+`repro.sh`/`poc.sh` is not your job — `repro-worker` writes them from its own template.

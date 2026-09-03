@@ -29,8 +29,8 @@ python3 generate_report.py --findings-dir findings-all --output report-all.html
 # DB queries
 sqlite3 research.db "SELECT project, finding_id, severity, conf_avg FROM findings ORDER BY conf_avg DESC"
 
-# Resume after RESEARCH_HOURS exhausted
-rm log/<project>/.research_done
+# Resume after RESEARCH_HOURS exhausted (campaign start epoch is the gate)
+rm log/<project>/.research_started log/<project>/.research_done
 
 # Update skills in running container (entrypoint re-syncs on restart)
 podman restart cfuzz-<project>
@@ -49,6 +49,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
   │                 └── claude -p "/fuzz-lead {project}"
   │                       ├── mapper (pick N subsystems)
   │                       ├── N × fuzz-worker (parallel Agents)
+  │                       ├── repro-worker (per candidate, separate Agent)
   │                       ├── skeptic (per candidate, separate Agent)
   │                       └── lead (update statuses directly)
   ├── sync_db() → research.db
@@ -59,7 +60,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
 
 **Container side:** `instance.py` runs Claude sessions in a loop with backoff. Each session invokes the `/fuzz-lead` skill which spawns sub-agents.
 
-**Skills** (in `skills/`, mounted read-only): define agent methodology as slash commands. Four roles: `fuzz-lead` (coordinator), `fuzz-worker` (auditor), `mapper` (attack surface manager), `skeptic` (adversarial verifier).
+**Skills** (in `skills/`, mounted read-only): define agent methodology as slash commands. Five roles: `fuzz-lead` (coordinator), `mapper` (attack surface manager, `mode: pick`), `fuzz-worker` (auditor), `repro-worker` (writes repro.sh/poc.sh, runs it clean), `skeptic` (adversarial verifier).
 
 ## Key Design Decisions
 
@@ -84,7 +85,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 
 ## Confidence System
 
-10 stages scored 1–10 by worker and skeptic. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical). Any stage ≤ 2 → REJECTED regardless of average. Skeptic overrides worker's `conf_repro` and `conf_evidence` (format: `conf_repro: 5→8`).
+10 stages scored 1–10: `fuzz-worker` sets `conf_audit`/`conf_fuzzing`, `repro-worker` sets `conf_repro`/`conf_evidence`, `skeptic` sets the remaining six and re-scores repro/evidence (format: `conf_repro: 5→8`) — repro and evidence are shared, so the total is 10 distinct stages, not 12. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical). Any *essential* stage ≤ 2 → REJECTED regardless of average; `conf_format` is not essential — the skeptic fixes formatting itself.
 
 ## Session Health
 
@@ -99,7 +100,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 | `workspace/<project>/progress.md` | Lead agent's journal |
 | `workspace/<project>/security-policy.md` | Attack surface map |
 | `workspace/<project>/reaudit-queue.md` | Low-confidence findings for re-audit |
-| `research.db` | SQLite (schema v9, WAL mode) |
+| `research.db` | SQLite (schema v10, WAL mode) |
 | `report.html` | Generated HTML dashboard |
 
 ## Testing
@@ -146,14 +147,14 @@ libssl-devel
 - **`podman stop` hangs**: `./stop.sh` handles this via nsenter fallback. If stop.sh itself fails, check for orphaned processes: `ps aux | grep cfuzz`.
 - **Stale container (old image)**: Orchestrator auto-detects on next cycle and recreates. Force: `podman rm -f cfuzz-<project>`.
 - **Corrupt DB**: `rm research.db` — orchestrator recreates and re-syncs on next cycle. No data loss (findings are on filesystem).
-- **RESEARCH_HOURS exhausted**: `rm log/<project>/.research_done` to resume.
+- **RESEARCH_HOURS exhausted**: `rm log/<project>/.research_started` to restart the budget (and `.research_done` if present — the orchestrator checks it before reviving the container). Deleting only `.research_done` is not enough: `instance.py` recomputes exhaustion from `.research_started` and stops again immediately.
 
 ## Security Model
 
-Containers run with `--network host` (agent needs internet for `git clone` and API access). AI agents run with `--dangerously-skip-permissions` (arbitrary command execution). `sudo` is restricted to package management (`apt-get`, `rpm`).
+Containers run with `--network host` (agent needs internet for `git clone` and API access). AI agents run with `--dangerously-skip-permissions` (arbitrary command execution). `sudo` inside the container is passwordless and unrestricted (`NOPASSWD: ALL`) — agents install arbitrary build dependencies for the audited project themselves.
 
 **Isolated:** memory (cgroup), PIDs (limit 256), /tmp (noexec tmpfs 512MB), credentials (copied, not bind-mounted for write).
 
 **Not isolated:** network (host stack), filesystem within container (agent has full access).
 
-**Accepted risks:** A malicious project's build scripts could execute arbitrary code inside the container. Mitigation: rootless Podman (user namespace), restricted sudo, no write access to host credentials.
+**Accepted risks:** A malicious project's build scripts could execute arbitrary code inside the container, as root within its user namespace. Mitigation: rootless Podman (the container's root maps to an unprivileged host subuid), no write access to host credentials.

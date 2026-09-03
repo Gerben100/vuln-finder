@@ -40,7 +40,7 @@ CONTAINER_ENV = {
     "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", ""),
     "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),
     "BG_WAIT_CEILING_MS":      os.environ.get("BG_WAIT_CEILING_MS", ""),
-    "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-opus-5"),
+    "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6"),
     "CLAUDE_MODEL_WORKER":     os.environ.get("CLAUDE_MODEL_WORKER", "claude-opus-5"),
     "CLAUDE_MODEL_REPRO":      os.environ.get("CLAUDE_MODEL_REPRO", "claude-opus-4-6"),
     "CLAUDE_MODEL_MAPPER":     os.environ.get("CLAUDE_MODEL_MAPPER", "claude-opus-5"),

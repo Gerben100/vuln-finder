@@ -33,13 +33,13 @@ v0.0.7
 │ MAIN LOOP  ⟳ every 600 s (SYNC_INTERVAL):                                    │
 │   1. parse_active_projects(list)  →  (name, N)                               │
 │   2. ensure_container(name, N) — for each project:                           │
-│        • creates host folders findings/ log/ workspace/  (chmod 755)         │
+│        • creates host folders findings/ log/ workspace/  (chmod 777, see belo│
 │        • .research_done → not revived (RESEARCH_HOURS exhausted)             │
 │        • image stale → podman rm + recreation                                │
 │        • running → skip  ·  exited/created → podman start                    │
 │        • no container → podman run -d  +  Quadlet .container                 │
 │          env: PROJECT_NAME · SUBSYSTEM_PARALLELISM=N · CONTEXT_WINDOW · …    │
-│          env (per-role models): CLAUDE_MODEL_WORKER / _MAPPER / _SKEPTIC     │
+│          env (per-role models): _WORKER / _REPRO / _MAPPER / _SKEPTIC        │
 │   3. sync_db() → research.db (findings + sessions + reaudit-queue)           │
 │   4. report_findings() + report_session_health()   → to the log              │
 │   5. generate_report.py  →   ▣ report.html                                   │
@@ -73,7 +73,7 @@ v0.0.7
 ║      timeout SESSION_HOURS (8h): SIGTERM → 30s → SIGKILL;                    ║
 ║      usually finishes in ~10–15 min (one subsystem batch)                     ║
 ║           ▼                                                                  ║
-║ ④ ▶ LEAD (fuzz-lead) — coordinator, spawns 3 types of sub-agents:            ║
+║ ④ ▶ LEAD (fuzz-lead) — coordinator, spawns 4 types of sub-agents:            ║
 ║      memory = progress.md (session journal)                                   ║
 ║                                                                              ║
 ║      a. MAPPER (Agent, mapper skill):                                        ║
@@ -84,26 +84,33 @@ v0.0.7
 ║                                                                              ║
 ║      b. APPRENTICES (Agent ×N, fuzz-worker skill, in parallel):              ║
 ║         • code audit → guards check → sanitizer confirmation →                ║
-║           fuzzing → repro → candidate in candidates/<subsystem>/             ║
+║           fuzzing → candidate in candidates/<subsystem>/                     ║
 ║         • progress checkpoint → subsystems/<subsystem>.md                    ║
-║         • 4 confidence scores: conf_audit, conf_fuzzing, conf_repro,         ║
-║           conf_evidence (each 1–10)                                          ║
+║         • 2 confidence scores: conf_audit, conf_fuzzing (each 1–10)          ║
+║         • does NOT write repro.sh/poc.sh — the repro-worker writes them      ║
 ║         • forbidden to spawn its own sub-agents                               ║
 ║                                                                              ║
-║      c. SKEPTIC (Agent, skeptic skill):                                      ║
-║         • independent verification of each candidate                          ║
+║      c. REPRO-WORKER (Agent, repro-worker skill):                            ║
+║         • dedup and novelty: is the bug alive on HEAD, any duplicate/CVE     ║
+║         • writes a self-sufficient repro.sh/poc.sh through the real interface║
+║         • runs clean → asan.log / evidence.log of exactly this run           ║
+║         • 2 scores: conf_repro, conf_evidence                                ║
+║         • CLAUDE_MODEL_REPRO model — Opus 4.6, without cyber-safeguard       ║
+║                                                                              ║
+║      d. SKEPTIC (Agent, skeptic skill):                                      ║
+║         • independent verification of each candidate, clean repro run        ║
 ║         • default stance: «the candidate is false»                           ║
 ║         • 8 scores: conf_format, conf_code_review, conf_guards,              ║
 ║           conf_trust, conf_repro, conf_evidence, conf_novelty,               ║
 ║           conf_severity                                                      ║
-║         • any stage ≤ 2 → REJECTED, otherwise CONFIRMED                     ║
+║         • any essential stage ≤ 2 → REJECTED, otherwise CONFIRMED            ║
 ║                                                                              ║
 ║      The lead files CONFIRMED candidates into /app/findings/<SHORT_ID>/      ║
 ╟──────────────────────────────────────────────────────────────────────────────╢
 ║ observability:                                                               ║
 ║   • _session_tailer → log/<ts>_session.log                                   ║
 ║       lead (no prefix) + [mapper] + [worker N] + [skeptic N]                 ║
-║   • ctx-metrics: context load per-role (lead/worker/mapper)                   ║
+║   • ctx-metrics: context per-role (lead/worker/mapper/skeptic)               ║
 ║       once per CONTEXT_METRIC_INTERVAL (h) → block in progress.md            ║
 ║       final metrics → [ctx-metrics] block at the end of session.log          ║
 ║   • session_health.log: outcome/dur/rc/cause — one line per session          ║
@@ -130,7 +137,7 @@ v0.0.7
 │                                                                              │
 │ Common:                                                                      │
 │   ▣ session/ ......... transcript: session.log + lead/worker/mapper-*.jsonl  │
-│   ▣ description.md → confidence scores (worker 4 + skeptic 8 = 12 scores)   │
+│   ▣ description.md → 10 stages: worker 2, repro-worker 2, skeptic 8          │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
                                        ▼                                        
@@ -142,11 +149,11 @@ v0.0.7
 │ severity.py — shared severity-parsing module, used by db.py,                 │
 │   orchestrator.py, generate_report.py                                        │
 │                                                                              │
-│ db.py → research.db  (SQLite, schema v9):                                    │
+│ db.py → research.db  (SQLite, schema v10):                                   │
 │   ▣ meta ............ key-value (schema_version)                             │
 │   ▣ research ........ subsystem → file → status                              │
 │   ▣ findings ........ confidence across 10 stages + weighted average conf_avg│
-│   ▣ sessions ........ ctx-metrics per-role (lead/worker/mapper), duration     │
+│   ▣ sessions ........ ctx-metrics per-role (+ skeptic), duration, rc         │
 │                                                                              │
 │ reaudit-queue: conf_avg ≤ 5 or a stage ≤ 3 → reaudit-queue.md in workspace  │
 │   mapper reads the queue and prioritizes reaudit before new targets          │
@@ -172,13 +179,15 @@ v0.0.7
 
 ┌────────────────── CONFIDENCE (confidence) ───────────────────────────────────┐
 │                                                                              │
-│ WORKER (4 stages, set by fuzz-worker):                                       │
+│ WORKER (2 stages, set by fuzz-worker):                                       │
 │   conf_audit (×1.0)    — code audit / static                                 │
 │   conf_fuzzing (×1.0)  — fuzzing                                            │
-│   conf_repro (×1.5)    — reproduction                                        │
-│   conf_evidence (×1.0) — assessment of the ASAN/evidence log                 │
 │                                                                              │
-│ SKEPTIC (8 stages, set by skeptic; updates repro/evidence from worker):       │
+│ REPRO-WORKER (2 stages, set by repro-worker):                                │
+│   conf_repro (×1.5)    — clean reproduction through the real interface       │
+│   conf_evidence (×1.0) — asan.log / evidence.log from exactly this run       │
+│                                                                              │
+│ SKEPTIC (8 stages, set by skeptic; overwrites repro/evidence):               │
 │   conf_format (×0.5)      — completeness of files                            │
 │   conf_code_review (×1.2) — code matches the description                     │
 │   conf_guards (×1.5)      — whether there is a guard in the call path        │
@@ -189,7 +198,9 @@ v0.0.7
 │   conf_severity (×0.8)    — severity matches the threat model                 │
 │                                                                              │
 │ conf_avg = Σ(score × weight) / Σ(weight)   over non-zero stages              │
-│ Any stage ≤ 2 → REJECTED. conf_avg ≤ 5 → into the reaudit queue.             │
+│ A total of 10 distinct stages: repro and evidence shared by repro-worker and │
+│ An essential stage ≤ 2 → REJECTED (format not essential).                    │
+│ conf_avg ≤ 5 or a stage ≤ 3 → into the reaudit queue.                        │
 │ Scale: 1–2 not done, 3–4 superficial, 5–6 the basics, 7–8 thorough,          │
 │        9 exhaustively, 10 absolute confidence.                               │
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -216,10 +227,11 @@ v0.0.7
 │ PROJECT_NAME ............. project name (from list)                           │
 │ SUBSYSTEM_PARALLELISM .... N apprentices in parallel (from list, default 1)  │
 │ CLAUDE_MODEL ............. model for lead sessions (default claude-sonnet-4-6│
-│ CLAUDE_MODEL_WORKER ...... model for worker (empty = inherits CLAUDE_MODEL)  │
-│ CLAUDE_MODEL_MAPPER ...... model for mapper (empty = inherits)               │
-│ CLAUDE_MODEL_SKEPTIC ..... model for skeptic (empty = inherits)              │
-│ CLAUDE_MODE .............. fuzz (default) | fix                              │
+│ CLAUDE_MODEL_WORKER ...... model for fuzz-worker (default claude-opus-5)     │
+│ CLAUDE_MODEL_MAPPER ...... model for mapper (default claude-opus-5)          │
+│ CLAUDE_MODEL_SKEPTIC ..... model for skeptic (default claude-opus-4-6)       │
+│ CLAUDE_MODEL_REPRO ....... model for repro-worker (default claude-opus-4-6)  │
+│ CLAUDE_MODE .............. fuzz (default) | fix (non-working: skill removed) │
 │ SESSION_HOURS ............ length of one session (default 8)                  │
 │ RESEARCH_HOURS ........... overall campaign ceiling (empty = ∞)              │
 │ RESTART_PAUSE ............ base pause between sessions, sec (default 60)     │

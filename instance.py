@@ -98,7 +98,9 @@ _CHILD_LOCK = threading.Lock()
 # mounted from hantis-ai/skills). Here — only entry points.
 #   fuzz : fuzz-lead skill — the LEAD; it spawns apprentice sub-agents itself
 #          (fuzz-worker) according to the env SUBSYSTEM_PARALLELISM count.
-#   fix  : fix-findings skill — one-shot.
+#   fix  : fix-findings skill — one-shot. NOTE: the skill itself has been removed
+#          (659a5c2), so the mode is currently non-functional — the session starts with
+#          a non-existent slash command. Kept as an entry point.
 # Adversarial check of candidates — at the lead (built into fuzz-lead).
 # WITHOUT /loop: /loop (dynamic self-pacing) ends the turn in order to schedule
 # wakeup, and cuts off a still-running synchronous apprentice sub-agent. Therefore

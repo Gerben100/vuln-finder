@@ -114,11 +114,13 @@ the call argument and in env `PROJECT_NAME`.
 
 10. **You file it.** Only candidates with status **CONFIRMED** from the skeptic.
    Copy files from `candidates/` → `/app/findings/<SHORT_ID>/`.
-   In the finding's `description.md` there must be all 12 scores: the worker's (conf_audit,
+   In the finding's `description.md` there must be all 10 scores: the worker's (conf_audit,
    conf_fuzzing), the repro-worker's (conf_repro, conf_evidence) and the skeptic's
-   (conf_format, conf_code_review, conf_guards, conf_trust, conf_repro,
-   conf_evidence, conf_novelty, conf_severity).
-   The skeptic updates conf_repro and conf_evidence — format: `conf_repro: 5→8`.
+   (conf_format, conf_code_review, conf_guards, conf_trust, conf_novelty,
+   conf_severity).
+   The skeptic rechecks conf_repro and conf_evidence and overwrites the scores
+   of the repro-worker — format: `conf_repro: 5→8`. There are exactly 10 stages: repro and evidence
+   shared, don't count them twice.
    If scores are missing — fill them in from the agents' responses. REJECTED reasons — in `progress.md`.
 
 11. **You update the statuses in `security-policy.md` yourself.** For each subsystem in the batch
@@ -146,7 +148,8 @@ the project — the repro/PoC will be a stub, not a confirmation.
 - **`/memory`** — cross-session lessons.
 
 **confidence by stage** (1–10): the finding's `description.md` must contain all 10 scores
-from the worker and the skeptic. Scale details — in the `fuzz-worker` and `skeptic` skills.
+from the worker, repro-worker and skeptic. Scale details — in the `fuzz-worker`,
+`repro-worker` and `skeptic`.
 
 ## What is NOT a vulnerability
 
