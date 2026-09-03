@@ -16,7 +16,7 @@ from pathlib import Path
 
 from severity import parse_severity
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 _MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
 SCHEMA = """\
