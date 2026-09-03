@@ -237,12 +237,18 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
     findings_host = FINDINGS_DIR / project
     log_host = LOG_DIR / project
     workspace_host = WORKSPACE_DIR / project
+    # 0o777, not 0o755: these directories are bind-mounted into the container, where instance.py and
+    # claude run as fuzzer (uid 1000 → host subuid), while the owner of the directories on
+    # the host — the launching user (= root inside the userns). With 0o755 the fuzzer can't
+    # can't create a single file in them: the session crashes with PermissionError on
+    # the very first log. Tightening here is only possible together with switching to
+    # --userns=keep-id, so the fuzzer maps to the host user.
     findings_host.mkdir(parents=True, exist_ok=True)
-    findings_host.chmod(0o755)
+    findings_host.chmod(0o777)
     log_host.mkdir(parents=True, exist_ok=True)
-    log_host.chmod(0o755)
+    log_host.chmod(0o777)
     workspace_host.mkdir(parents=True, exist_ok=True)
-    workspace_host.chmod(0o755)
+    workspace_host.chmod(0o777)
 
     state = container_state(name)
     stale = bool(state) and container_image_stale(name)
