@@ -244,7 +244,7 @@ v0.0.7
 └──────────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────── TESTS ─────────────────────────────────────────────────────┐
-│ tests/         — pytest suite (84 test cases)                                │
+│ tests/         — pytest suite (115 test cases)                               │
 │ pyproject.toml — pytest config + dependencies                                │
 │                                                                              │
 │ Modules covered: db.py, orchestrator.py, generate_report.py,                 │

@@ -1,10 +1,11 @@
 """
 The research DB (SQLite).
 
-Three tables:
-  research — the investigation process (subsystem → file → status)
+Four tables:
+  meta     — schema version
   findings — each candidate with the confidence for each stage (weighted)
-  sessions — per-session context metrics (lead/worker/mapper)
+  sessions — per-session context metrics (lead/worker/repro/mapper/skeptic)
+  research — subsystem → file → status; a historical snapshot, no readers
 
 The orchestrator is the only writer, syncs from findings/ every cycle.
 Agents write the file structure into findings/, the orchestrator pulls it into the DB.
