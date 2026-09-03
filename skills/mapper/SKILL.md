@@ -15,6 +15,11 @@ only the mapper rethinks the map.
 
 **Input:** the prompt contains `mode: pick`, the number of subsystems `N`, the project name.
 
+`N` is NOT the size of a single batch. The lead stacks your tasks into a queue
+(`targets.md`) and works through it over several sessions in a row without invoking you — you
+expensive, because you reread the whole map. That is why `N` comes with a margin:
+hand out exactly as many tasks as were requested.
+
 **What you do:**
 
 1. You read `security-policy.md`, `reaudit-queue.md`, `progress.md`.
@@ -94,7 +99,11 @@ only the mapper rethinks the map.
       b. **Reaudit by HEAD** — closed ones with a changed HEAD.
       c. **Dig into thinly closed ones** — conf_avg ≤ 5 → reopen.
 
-4. For each selected subsystem you update `Status:` to `IN PROGRESS — current session`.
+4. You **do not touch** the statuses in the map. Your assignments go into the queue and will be
+   worked through over the next several sessions, and some the lead may
+   be discarded during verification — marking everything `IN PROGRESS` at once would make the map
+   false. `IN PROGRESS` and the final status are set by the lead, when actually
+   takes the subsystem into work.
 
 5. **You return** the result strictly in the format:
 
@@ -116,6 +125,9 @@ NO_TARGETS
 ```
 
 If there are no targets — return `NO_TARGETS` and the reason (the ladder is exhausted, HEAD unchanged, etc.).
+
+Hand out tasks **in priority order**: the lead takes them from the top of the queue
+down, and the order is the only thing by which you influence what gets audited first.
 
 ## Entry format in the map
 

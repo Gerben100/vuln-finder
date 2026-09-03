@@ -36,33 +36,67 @@ the call argument and in env `PROJECT_NAME`.
 
 1. **You read `progress.md`** (the journal) for the context of previous sessions.
 
-2. **You get the coverage map from the mapper.** First read the env:
+2. **You take targets: first from the queue, the mapper only if there is none.**
+   Read env:
    ```
    echo "N=$SUBSYSTEM_PARALLELISM"
+   echo "QUEUE_DEPTH=$MAPPER_QUEUE_DEPTH"
    echo "MODEL_MAPPER=$CLAUDE_MODEL_MAPPER"
    echo "MODEL_WORKER=$CLAUDE_MODEL_WORKER"
    echo "MODEL_REPRO=$CLAUDE_MODEL_REPRO"
    echo "MODEL_SKEPTIC=$CLAUDE_MODEL_SKEPTIC"
    ```
-   Then you spawn an `Agent` with the instruction:
-   «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
-   mode: pick, N: <value from env>, project: <project name>.»
-   **MANDATORY** pass the `model` parameter to Agent **EXACTLY** as the string from
-   `$CLAUDE_MODEL_MAPPER` — unchanged, without replacing the version.
+
+   **The target queue — `/app/workspace/targets.md`.** These are `ASSIGNMENTS:` blocks from
+   past mapper calls that haven't been worked through yet. The order of actions:
+
+   a. Is there a `reaudit-queue.md` and is it non-empty? Then **the queue is invalid**:
+      reaudit — priority #1, and the queue was built up before it appeared. Delete
+      `targets.md` and go to step (c).
+
+   b. Otherwise read `targets.md`. If it has at least `N` tasks — take
+      the first `N`, **do not run the mapper in this session at all**. This is the main
+      savings: the mapper rereads the whole map and costs more than you.
+
+   c. There is no queue, or it's small or invalid — you spawn an `Agent`:
+      «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
+      mode: pick, N: <N × QUEUE_DEPTH>, project: <project name>.»
+      **YOU MUST** pass the `model` parameter to Agent **EXACTLY** as the string from
+      `$CLAUDE_MODEL_MAPPER` — unchanged, no version substitution.
+      Write the whole returned block into `targets.md`, take the first `N` from there.
 
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
    If `NO_TARGETS` — record in `progress.md` that the audit is complete, and end the session.
 
-3. **You check the mapper's assignments.** Before handing them to apprentices — make sure that
-   the tasks are meaningful:
-   - Subsystems don't duplicate already CLOSED ones with high confidence (check against `progress.md`).
+   At the end of the session (step 12) remove from `targets.md` what you handled.
+
+3. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
+   taken from the queue — the queue may have gone stale while the previous batches were being worked through.
+
+   **Cross-checking against coverage is mandatory and is done with grep, not by reading the map
+   in full:**
+   ```
+   grep -n '^#### \|Status:' /app/workspace/security-policy.md
+   ```
+   Then by the subsystem status from the task:
+   - `NOT STARTED`, `INTERRUPTED`, `IN PROGRESS` — we take.
+   - `CLOSED → <ID> …, conf avg N.N` or `CLOSED — session N` — **by default
+     we discard**. Re-running a closed subsystem is the full cost
+     of the apprentice (≈ 115k context) for work that is already done.
+   - We take a closed one only under one of the conditions, and it must be explicit:
+     * `reaudit: true` + `finding_id` + named weak stages;
+     * `conf avg ≤ 5` in the status — thinly closed, dig deeper;
+     * the project's HEAD changed since closing (compare `git rev-parse HEAD` with
+       commit in the status).
+     None satisfied — the task is discarded, reason in `progress.md`.
+
+   The remaining checks:
    - The code (`code:`) actually exists in the project (`ls` / `find`).
    - Priority matches the threat model (network input > local > admin).
-   - For reaudit (`reaudit: true`) — specific weak stages are listed.
 
-   If the task is invalid — **discard it** and record the reason in `progress.md`.
-   Don't hand it back to the mapper — fix it yourself (remove it, replace it with the next by
-   by priority from `progress.md`, or shrink the batch).
+   If the task is invalid — **discard it** and take the next from `targets.md`.
+   Do NOT run the mapper a second time in a session: it doubles its cost. The batch
+   fewer than `N` — that's fine; an empty batch — record the reason and end the session.
 
 4. **You spawn apprentices** — all `N` `Agent` calls **in a SINGLE message** (in parallel).
    To each: the project, one subsystem (from the vetted assignments), work per
@@ -123,15 +157,18 @@ the call argument and in env `PROJECT_NAME`.
    shared, don't count them twice.
    If scores are missing — fill them in from the agents' responses. REJECTED reasons — in `progress.md`.
 
-11. **You update the statuses in `security-policy.md` yourself.** For each subsystem in the batch
-    find its record (`grep` by name) and update `Status:` via Edit:
+11. **You update the statuses in `security-policy.md` yourself.** The mapper does not touch them —
+    it only proposes targets. For each subsystem in the batch, find its record
+    (`grep` by name) and update `Status:` via Edit:
     - Finding → `CLOSED → <ID> <SEVERITY>, conf avg N.N (min N)`
     - No finding → `CLOSED — session N, HEAD <commit>, confidence high`
     - Interrupted → `INTERRUPTED — session N`
     **Do not spawn an Agent for this** — it's a simple text replacement.
 
-12. **You update `progress.md`.** Append the session details. One session = one batch.
-    Finish your work. Do not use `/loop`.
+12. **You update `progress.md` and clean up the queue.** Append the session details — one
+    session = one batch. Remove from `/app/workspace/targets.md` the assignments that
+    investigated in this session (and those dropped at step 3, — with the reason in
+    `progress.md`). Finish your work. Do not use `/loop`.
 
 ## Project dependencies
 

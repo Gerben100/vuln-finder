@@ -47,7 +47,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
   │     └── entrypoint.sh (root: install deps, copy creds, sync skills)
   │           └── instance.py (uid 1000: session loop)
   │                 └── claude -p "/fuzz-lead {project}"
-  │                       ├── mapper (pick N subsystems)
+  │                       ├── mapper (only when targets.md is empty or stale)
   │                       ├── N × fuzz-worker (parallel Agents)
   │                       ├── repro-worker (per candidate, separate Agent)
   │                       ├── skeptic (per candidate, separate Agent)
@@ -100,6 +100,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 | `workspace/<project>/progress.md` | Lead agent's journal |
 | `workspace/<project>/security-policy.md` | Attack surface map |
 | `workspace/<project>/reaudit-queue.md` | Low-confidence findings for re-audit |
+| `workspace/<project>/targets.md` | Mapper's target queue, consumed over several sessions |
 | `research.db` | SQLite (schema v11, WAL mode) |
 | `report.html` | Generated HTML dashboard |
 
