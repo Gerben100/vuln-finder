@@ -23,7 +23,16 @@ The bug found is only what the target has already caught.
 
 ### 2. `code_location.txt`
 
-`file:line` in the sources + exact commit.
+**The first line must be strictly `<path/from/repo/root.c>:<line>`**, from it the orchestrator
+takes the finding's `file_path`. After that — free text: commit, call stack,
+explanations.
+
+```
+src/import/pull-oci.c:211
+commit: 050378bb9a44695e696fb9d3cbcefa5a6de6c106
+
+pull_job_payload_as_json_object() dereferences NULL when the response body is empty.
+```
 
 ### 3. `description.md`
 
@@ -46,7 +55,8 @@ The folder `/app/workspace/candidates/<subsystem>/` — **2 files from fuzz-work
 
 ### 1. `code_location.txt`
 
-`file:line` in the sources + exact commit.
+The same format as above: the first line — `<file>:<line>`, then free
+text with the commit.
 
 ### 2. `description.md`
 

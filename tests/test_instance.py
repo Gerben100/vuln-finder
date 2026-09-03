@@ -92,3 +92,31 @@ class TestDetectRole:
         p = tmp_path / "test.jsonl"
         p.write_text("not json\n")
         assert instance._detect_role(p) == "worker"
+
+
+class TestDetectRoleRepro:
+    """repro-worker used to fall into the default branch and was counted as a worker:
+    its context leaked into the apprentice's metrics, and the log went with the prefix [worker N]."""
+
+    def _jsonl(self, tmp_path, prompt):
+        p = tmp_path / "a.jsonl"
+        p.write_text(json.dumps({"type": "user", "message": {"content": prompt}}) + "\n")
+        return p
+
+    def test_repro_worker(self, tmp_path):
+        p = self._jsonl(
+            tmp_path,
+            "Read the repro-worker skill "
+            "(/app/workspace/.claude/skills/repro-worker/SKILL.md) and write repro.sh")
+        assert instance._detect_role(p) == "repro"
+
+    def test_repro_not_confused_with_worker(self, tmp_path):
+        p = self._jsonl(tmp_path, "Work per fuzz-worker, return candidates/foo/")
+        assert instance._detect_role(p) == "worker"
+
+    def test_skeptic_spawned_repro(self, tmp_path):
+        p = self._jsonl(
+            tmp_path,
+            "Read the repro-worker skill. Fix repro.sh for the candidate. "
+            "Problem: build fails")
+        assert instance._detect_role(p) == "repro"

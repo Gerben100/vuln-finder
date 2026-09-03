@@ -233,3 +233,190 @@ class TestReauditQueue:
         n = research_db.write_reaudit_queue(db, "proj", ws)
         assert n == 0
         assert not (ws / "reaudit-queue.md").exists()
+
+
+class TestTitleParsing:
+    """Regression: _TITLE_RE used to require a separator in the H1 and, not finding it,
+    drifted to the next heading — a line from the skeptic's verdict ended up in the DB."""
+
+    def test_h1_without_separator(self):
+        text = (
+            "Severity: LOW\n\n"
+            "# NULL-pointer dereference in token plugins\n\n"
+            "## Verdict\n\n"
+            "# CONFIRMED, severity LOW\n"
+        )
+        assert (research_db._parse_description(text)["title"]
+                == "NULL-pointer dereference in token plugins")
+
+    def test_short_id_prefix_stripped(self):
+        text = "# IMPORTD-001: empty response body\n"
+        assert research_db._parse_description(text)["title"] == "empty response body"
+
+    def test_long_prefix_kept(self):
+        text = "# systemd-importd (OCI pull) — NULL deref\n"
+        assert (research_db._parse_description(text)["title"]
+                == "systemd-importd (OCI pull) — NULL deref")
+
+
+class TestBugTypeHeadings:
+    def test_template_heading(self):
+        assert research_db._parse_description(
+            "## Bug type\n\nheap-buffer-overflow\n")["bug_type"] == "heap-buffer-overflow"
+
+    def test_class_heading(self):
+        assert research_db._parse_description(
+            "## Class\n\nNULL-pointer dereference\n")["bug_type"] == "NULL-pointer dereference"
+
+    def test_truncated(self):
+        info = research_db._parse_description("## Defect type\n\n" + "x" * 500 + "\n")
+        assert len(info["bug_type"]) == 200
+
+
+class TestCodeLocation:
+    def test_first_line_form(self):
+        assert (research_db._parse_code_location("src/import/pull-oci.c:211\ncommit: abc\n")
+                == "src/import/pull-oci.c")
+
+    def test_indented_legacy_form(self):
+        assert (research_db._parse_code_location("PRIMARY FAULT\n  src/a/b.c:10  foo()\n")
+                == "src/a/b.c")
+
+    def test_explicit_prefix(self):
+        assert research_db._parse_code_location("File: src/a/b.c:10\n") == "src/a/b.c"
+
+    def test_nothing(self):
+        assert research_db._parse_code_location("no code reference\n") is None
+
+
+class TestParseRejections:
+    def _log(self, tmp_path, text):
+        (tmp_path / "2026-01-01_00-00-00_session001.log").write_text(text)
+        return research_db.parse_rejections(tmp_path)
+
+    def test_skill_form_with_colon(self, tmp_path):
+        got = self._log(tmp_path, "candidates/foo/\nREJECTED: guard catches at a.c:8\n")
+        assert got == {"foo": "guard catches at a.c:8"}
+
+    def test_bold_dash_form(self, tmp_path):
+        got = self._log(tmp_path, "candidates/foo/\n**REJECTED** — duplicate X-001\n")
+        assert got == {"foo": "duplicate X-001"}
+
+    def test_prose_is_not_a_verdict(self, tmp_path):
+        assert self._log(
+            tmp_path,
+            "candidates/foo/\n→ **conf_format: 2** → REJECTED\n## Verdict: REJECTED\n") == {}
+
+    def test_two_candidates_keep_own_reasons(self, tmp_path):
+        got = self._log(
+            tmp_path,
+            "candidates/alpha/\nREJECTED: guard\n"
+            "candidates/beta/\nREJECTED: duplicate\n")
+        assert got == {"alpha": "guard", "beta": "duplicate"}
+
+    def test_reason_truncated(self, tmp_path):
+        got = self._log(tmp_path, "candidates/foo/\nREJECTED: " + "y" * 600 + "\n")
+        assert got["foo"].endswith("…") and len(got["foo"]) == 501
+
+
+class TestCandidateNaming:
+    def test_project_prefix_stripped(self):
+        assert research_db._candidate_subsystem("systemd", "systemd-importd") == "importd"
+        assert research_db._candidate_subsystem("qemu", "qemu-virtio-net") == "virtio-net"
+
+    def test_finding_id(self):
+        assert research_db._candidate_finding_id("qemu", "qemu-virtio-net") == "VIRTIONET-CAND"
+
+    def test_no_prefix(self):
+        assert research_db._candidate_subsystem("qemu", "block") == "block"
+
+
+class TestSyncCandidates:
+    def _candidate(self, base, name, text):
+        d = base / name
+        d.mkdir(parents=True)
+        (d / "description.md").write_text(text)
+        return d
+
+    def test_confirmed_finding_removes_stale_candidate(self, tmp_path):
+        db = research_db.open_db(tmp_path / "t.db")
+        cand = tmp_path / "candidates"
+        self._candidate(cand, "systemd-importd", "Severity: LOW\n\n# importd\n")
+
+        assert research_db.sync_candidates(db, "systemd", cand) == 1
+        assert db.execute(
+            "SELECT status FROM findings WHERE finding_id='IMPORTD-CAND'"
+        ).fetchone()["status"] == "rejected"
+
+        findings = tmp_path / "findings"
+        (findings / "IMPORTD-001").mkdir(parents=True)
+        (findings / "IMPORTD-001" / "description.md").write_text("Severity: LOW\n\n# importd\n")
+        research_db.sync_findings(db, "systemd", findings)
+
+        research_db.sync_candidates(db, "systemd", cand)
+        assert db.execute(
+            "SELECT id FROM findings WHERE finding_id='IMPORTD-CAND'").fetchone() is None
+        db.close()
+
+    def test_symlink_escape_skipped(self, tmp_path):
+        db = research_db.open_db(tmp_path / "t.db")
+        outside = tmp_path / "outside"
+        self._candidate(outside, "evil", "Severity: HIGH\n\n# evil\n")
+        cand = tmp_path / "candidates"
+        cand.mkdir()
+        (cand / "systemd-evil").symlink_to(outside / "evil", target_is_directory=True)
+        assert research_db.sync_candidates(db, "systemd", cand) == 0
+        db.close()
+
+
+class TestSessionReproMetrics:
+    def test_repro_row_parsed(self):
+        text = (
+            "=== Claude-Fuzz session 3 ===\n"
+            "started : 2026-01-01T00:00:00\n"
+            "[ctx-metrics]\n"
+            "| lead | 1000 | 1% |\n"
+            "| repro | 2000 | 2% |\n"
+            "| repro 2 | 3000 | 3% |\n"
+            "[session ended: natural rc=0 at 2026-01-01T00:10:00]\n"
+        )
+        info = research_db._parse_session_log(text)
+        assert info["ctx_repro_tokens"] == 5000
+        assert info["ctx_repro_pct"] == 3
+        assert info.get("ctx_worker_tokens", 0) == 0
+
+    def test_repro_persisted(self, tmp_path):
+        db = research_db.open_db(tmp_path / "t.db")
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        (log_dir / "2026-01-01_00-00-00_session001.log").write_text(
+            "=== Claude-Fuzz session 1 ===\n"
+            "started : 2026-01-01T00:00:00\n"
+            "| repro | 4242 | 4% |\n"
+            "[session ended: natural rc=0 at 2026-01-01T00:05:00]\n"
+        )
+        assert research_db.sync_sessions(db, "systemd", log_dir) == 1
+        row = db.execute("SELECT ctx_repro_tokens, ctx_repro_pct FROM sessions").fetchone()
+        assert (row["ctx_repro_tokens"], row["ctx_repro_pct"]) == (4242, 4)
+        db.close()
+
+
+class TestMigrationToV11:
+    def test_v10_db_gains_repro_columns(self, tmp_path):
+        import sqlite3
+        p = tmp_path / "old.db"
+        con = sqlite3.connect(str(p))
+        con.executescript(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);"
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, session_id TEXT);"
+            "INSERT INTO meta VALUES('schema_version','10');"
+        )
+        con.commit()
+        con.close()
+
+        db = research_db.open_db(p)
+        cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
+        assert {"ctx_repro_pct", "ctx_repro_tokens"} <= cols
+        assert db.execute(
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"] == "11"
+        db.close()

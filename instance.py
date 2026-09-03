@@ -160,6 +160,11 @@ def _detect_role(jsonl_path: Path) -> str:
                     elif isinstance(content, str):
                         text = content
                 low = text.lower()
+                # we check repro-worker FIRST: its prompt contains the substring
+                # "worker", and without this branch it was detected as apprentice — its
+                # context leaked into worker metrics, and in the log it appeared as [worker N].
+                if "repro-worker" in low or "skills/repro-worker" in low:
+                    return "repro"
                 if "fuzz-worker" in low:
                     return "worker"
                 if "skeptic" in low or "skeptic" in low:
@@ -275,7 +280,7 @@ def _session_tailer(log_file: "IO", stop_event: threading.Event,
                     session_start: float, ctx_out: dict) -> None:
     """Writes a readable session log, tailing AT ONCE the lead session and all sub-agent ones.
     Sub-agent lines come with a role prefix: ``[mapper]``, ``[worker N]``,
-    ``[skeptic N]``. In parallel it accumulates each agent's context load and
+    ``[repro N]``, ``[skeptic N]``. In parallel it accumulates each agent's context load and
     once every CONTEXT_METRIC_INTERVAL writes it as a block in progress.md. The final metrics
     are returned via ctx_out."""
     projects_dir = WORKSPACE_DIR / ".claude" / "projects"

@@ -68,16 +68,18 @@ def detect_severity(text: str) -> str:
 
 
 def load_finding(path: Path) -> dict:
-    asan_path = path / "asan.log"
-    asan_text = ""
-    if asan_path.exists():
-        try:
-            asan_text = asan_path.read_text(errors="replace").strip()
-        except PermissionError:
-            asan_text = ""
-    reproduced = None
-    if asan_text:
-        reproduced = not asan_text.upper().startswith("NOT_REPRODUCED")
+    # Two equal finding formats (skills/fuzz-worker/references/
+    # finding-format.md): memory-safety gives repro.sh + asan.log, a logical one —
+    # poc.sh/poc.py + evidence.log. The report used to know only the first, and a logical
+    # a finding was shown as «no repro, no evidence».
+    evidence_path = next(
+        (path / n for n in ("asan.log", "evidence.log") if (path / n).exists()),
+        None,
+    )
+    repro_path = next(
+        (path / n for n in ("repro.sh", "poc.sh", "poc.py") if (path / n).exists()),
+        None,
+    )
 
     # Take the mtime of the last modified file inside the folder
     mtimes = [f.stat().st_mtime for f in path.iterdir() if f.is_file()]
@@ -91,9 +93,10 @@ def load_finding(path: Path) -> dict:
         "description":   "",
         "code_location": "",
         "has_fuzztarget": (path / "fuzztarget.c").exists() or (path / "fuzztarget.cpp").exists(),
-        "has_repro":      (path / "repro.sh").exists(),
-        "has_asan":       asan_path.exists(),
-        "reproduced":     reproduced,
+        "has_repro":      repro_path is not None,
+        "repro_name":     repro_path.name if repro_path else "",
+        "has_evidence":   evidence_path is not None,
+        "evidence_name":  evidence_path.name if evidence_path else "",
         "mtime":          mtime,
     }
 
@@ -230,14 +233,8 @@ def finding_card(f: dict) -> str:
     badge_cls = SEVERITY_BADGE[sev]
     has_parts = []
     if f["has_fuzztarget"]: has_parts.append("fuzz target")
-    if f["has_repro"]:       has_parts.append("repro")
-    if f["has_asan"]:
-        if f["reproduced"] is True:
-            has_parts.append('<span class="tag tag-ok">✓ reproduced</span>')
-        elif f["reproduced"] is False:
-            has_parts.append('<span class="tag tag-no">✗ not reproduced</span>')
-        else:
-            has_parts.append("ASAN log")
+    if f["has_repro"]:       has_parts.append(esc(f["repro_name"]))
+    if f["has_evidence"]:    has_parts.append(esc(f["evidence_name"]))
     parts_html = " ".join(
         p if p.startswith("<span") else f'<span class="tag">{p}</span>'
         for p in has_parts

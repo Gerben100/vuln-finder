@@ -11,12 +11,12 @@ Agents write the file structure into findings/, the orchestrator pulls it into t
 """
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from severity import parse_severity
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 _MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
 SCHEMA = """\
@@ -89,6 +89,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     ctx_skeptic_pct   INTEGER DEFAULT 0,
     ctx_skeptic_tokens INTEGER DEFAULT 0,
 
+    ctx_repro_pct     INTEGER DEFAULT 0,
+    ctx_repro_tokens  INTEGER DEFAULT 0,
+
     started_at       TEXT,
     ended_at         TEXT,
     exit_code        INTEGER,
@@ -131,6 +134,16 @@ def _migrate(db: sqlite3.Connection) -> None:
                 "ALTER TABLE sessions ADD COLUMN ctx_skeptic_tokens INTEGER DEFAULT 0"
             )
 
+    if old < 11:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
+        if "ctx_repro_pct" not in cols:
+            db.execute(
+                "ALTER TABLE sessions ADD COLUMN ctx_repro_pct INTEGER DEFAULT 0"
+            )
+            db.execute(
+                "ALTER TABLE sessions ADD COLUMN ctx_repro_tokens INTEGER DEFAULT 0"
+            )
+
 
 def open_db(db_path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(str(db_path), timeout=5)
@@ -148,14 +161,24 @@ def open_db(db_path: Path) -> sqlite3.Connection:
 
 # ─── Parsing description.md ─────────────────────────────────────────────────
 
-_TYPE_RE = re.compile(r"##\s*Error type\s*\n+(.+)", re.MULTILINE)
+# A heading with the defect class. The template suggests "## Bug type", but agents in
+# real findings write "## Class", "## Defect type", etc. — we accept all,
+# otherwise the bug_type column always stays empty (as it was before).
+_TYPE_RE = re.compile(
+    r"^#{2,4}\s*(?:(?:Bug|Error|Defect)\s+type|Type|Class(?:\s+defect)?|Defect\s+class|Bug type)"
+    r"\s*\n+\s*(.+)",
+    re.MULTILINE | re.IGNORECASE,
+)
 _COMMIT_RE = re.compile(
     r"(?:\*\*Commit[:\s]*\*\*\s*`?|^##\s*HEAD\s*\n)([0-9a-f]{7,40})",
     re.IGNORECASE | re.MULTILINE,
 )
-_TITLE_RE = re.compile(
-    r"^#\s+.+?(?:[:—–]\s*)(.+)", re.MULTILINE
-)
+# The finding title is the FIRST H1 of the file. A `:`/`—` separator used to be required,
+# and if it was missing, the regex ran off to any next H1 — what landed in the DB was
+# a random string (for example "CONFIRMED, severity LOW" from the skeptic's verdict).
+_TITLE_RE = re.compile(r"^#[^#\S]*\s*(.+)$", re.MULTILINE)
+# Optional prefix like "SHORT-ID: " or "subsystem — " at the start of the H1.
+_TITLE_PREFIX_RE = re.compile(r"^[\w./-]{2,40}\s*[:—–]\s*(?=\S)")
 _CONF_RE = re.compile(
     r"conf_(\w+)\s*:\s*(?:\d+\s*→\s*)?(\d+)", re.MULTILINE
 )
@@ -170,13 +193,16 @@ def _parse_description(text: str) -> dict:
         info["severity"] = sev
     m = _TYPE_RE.search(text)
     if m:
-        info["bug_type"] = m.group(1).strip()
+        info["bug_type"] = m.group(1).strip()[:200]
     m = _COMMIT_RE.search(text)
     if m:
         info["commit_hash"] = m.group(1)
     m = _TITLE_RE.search(text)
     if m:
-        info["title"] = m.group(1).strip()
+        title = m.group(1).strip()
+        title = _TITLE_PREFIX_RE.sub("", title, count=1).strip()
+        if title:
+            info["title"] = title
     for m in _CONF_RE.finditer(text):
         name = _CONF_ALIASES.get(m.group(1), m.group(1))
         key = f"conf_{name}"
@@ -186,12 +212,18 @@ def _parse_description(text: str) -> dict:
 
 
 def _parse_code_location(text: str) -> str | None:
+    """Path to the file from code_location.txt.
+
+    The format is described in skills/fuzz-worker/references/finding-format.md: the first
+    line — `<file>:<line>`. The other patterns — tolerance for what
+    agents used to write (indentation, the «File:» prefix).
+    """
     m = re.search(r"File:\s*(\S+)", text)
     if m:
-        return m.group(1)
-    m = re.search(r"^\s+(\S+\.\w+:\d+)", text, re.MULTILINE)
-    if m:
         return m.group(1).split(":")[0]
+    m = re.search(r"^\s*(\S+\.\w+):\d+", text, re.MULTILINE)
+    if m:
+        return m.group(1)
     return None
 
 
@@ -215,7 +247,8 @@ _SESSION_STARTED_RE = re.compile(
 _SESSION_END_RE = re.compile(
     r"\[session ended:.*?rc=(\d+)\s+at\s+(\S+)\]")
 _CTX_ROW_RE = re.compile(
-    r"\|\s*(lead|worker\s*\d*|mapper\s*\d*|skeptic\s*\d*)\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
+    r"\|\s*(lead|worker\s*\d*|repro\s*\d*|mapper\s*\d*|skeptic\s*\d*)"
+    r"\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
 
 
 def _parse_session_log(text: str) -> dict | None:
@@ -257,18 +290,40 @@ def _parse_session_log(text: str) -> dict | None:
         elif agent.startswith("skeptic"):
             info["ctx_skeptic_pct"] = max(info.get("ctx_skeptic_pct", 0), pct)
             info["ctx_skeptic_tokens"] = info.get("ctx_skeptic_tokens", 0) + tokens
+        elif agent.startswith("repro"):
+            info["ctx_repro_pct"] = max(info.get("ctx_repro_pct", 0), pct)
+            info["ctx_repro_tokens"] = info.get("ctx_repro_tokens", 0) + tokens
 
     return info
 
 
 # ─── Parsing rejections from the session log ────────────────────────────────────
 
+# Per the skill the skeptic returns `REJECTED: <reason>`, but the logs also contain
+# `**REJECTED** — reason`. We accept both forms: the regex used to require
+# bold + dash and caught roughly one verdict out of eight.
 _REJECTION_RE = re.compile(
-    r"\*\*REJECTED\*\*\s*[—–-]\s*(.+)", re.MULTILINE
+    r"^[\s>*\-•]*\*{0,2}REJECTED\*{0,2}\s*[:—–-]\s*(.+?)\s*$",
+    re.MULTILINE,
 )
 _REJECTION_SUBSYSTEM_RE = re.compile(
     r"candidates/([^/\s]+)/", re.MULTILINE
 )
+
+
+def _subsystem_for(pos: int, mentions: list[tuple[int, str]]) -> str | None:
+    """The subsystem the verdict at position pos belongs to.
+
+    We take the nearest mention of `candidates/<subsystem>/` ABOVE the verdict — that's
+    there is a candidate that was just investigated. Previously, for all verdicts in the file
+    the last subsystem in the log was attached, so in a session with several
+    rejections the reasons collapsed into one.
+    """
+    before = [name for start, name in mentions if start < pos]
+    if before:
+        return before[-1]
+    after = [name for start, name in mentions if start >= pos]
+    return after[0] if after else None
 
 
 def parse_rejections(log_dir: Path) -> dict[str, str]:
@@ -284,12 +339,14 @@ def parse_rejections(log_dir: Path) -> dict[str, str]:
         rej_matches = list(_REJECTION_RE.finditer(text))
         if not rej_matches:
             continue
-        sub_matches = list(_REJECTION_SUBSYSTEM_RE.finditer(text))
-        subs = [m.group(1) for m in sub_matches]
-        if not subs:
+        mentions = [(m.start(), m.group(1))
+                    for m in _REJECTION_SUBSYSTEM_RE.finditer(text)]
+        if not mentions:
             continue
-        subsystem = subs[-1]
         for m in rej_matches:
+            subsystem = _subsystem_for(m.start(), mentions)
+            if not subsystem:
+                continue
             reason = m.group(1).strip()
             if len(reason) > 500:
                 reason = reason[:500] + "…"
@@ -325,7 +382,7 @@ def sync_findings(db: sqlite3.Connection, project: str,
     if not findings_dir.exists():
         return 0
     added = 0
-    now = datetime.utcnow().isoformat(timespec="seconds")
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
 
     for entry in sorted(findings_dir.iterdir()):
         if not entry.is_dir():
@@ -399,12 +456,18 @@ def sync_findings(db: sqlite3.Connection, project: str,
             )
             added += 1
 
+        # We take the same status as the finding (confirmed/pending/info), not
+        # the constant 'finding': this table's dict otherwise diverges from both
+        # findings.status, and with the mapper's map. Note: nobody reads the table —
+        # neither the report nor the orchestrator; it remains a historical snapshot.
+        research_status = _status_from_severity(sev)
         db.execute(
             """INSERT INTO research(project, subsystem, file_path, status, updated_at)
                VALUES(?,?,?,?,?)
                ON CONFLICT(project, subsystem, file_path)
-               DO UPDATE SET status='finding', updated_at=?""",
-            (project, subsystem, info.get("file_path", "") or "", "finding", now, now),
+               DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at""",
+            (project, subsystem, info.get("file_path", "") or "",
+             research_status, now),
         )
 
     db.commit()
@@ -443,12 +506,14 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_worker_pct=?, ctx_worker_tokens=?,
                     ctx_mapper_pct=?, ctx_mapper_tokens=?,
                     ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
+                    ctx_repro_pct=?, ctx_repro_tokens=?,
                     ended_at=?, exit_code=?, duration_sec=?
                   WHERE id=?""",
                 (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
+                 info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
                  info.get("ended_at"), info.get("exit_code"),
                  info.get("duration_sec", 0),
                  existing["id"]),
@@ -461,13 +526,15 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_worker_pct, ctx_worker_tokens,
                     ctx_mapper_pct, ctx_mapper_tokens,
                     ctx_skeptic_pct, ctx_skeptic_tokens,
+                    ctx_repro_pct, ctx_repro_tokens,
                     started_at, ended_at, exit_code, duration_sec)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, session_id,
                  info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
+                 info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
                  info.get("started_at"), info.get("ended_at"),
                  info.get("exit_code"), info.get("duration_sec", 0)),
             )
@@ -475,6 +542,21 @@ def sync_sessions(db: sqlite3.Connection, project: str,
 
     db.commit()
     return added
+
+
+def _candidate_subsystem(project: str, dir_name: str) -> str:
+    """The candidate's subsystem name in the same form sync_findings writes it.
+
+    The candidate's directory is usually named `<project>-<subsystem>`, while the finding_id —
+    `<SUBSYSTEM>-NNN`, from which sync_findings derives `<subsystem>`. The prefix
+    we strip by project name: previously `systemd-` was hardcoded here, and on
+    any other project the dedup of candidates against findings didn't work.
+    """
+    return dir_name.removeprefix(f"{project}-").lower()
+
+
+def _candidate_finding_id(project: str, dir_name: str) -> str:
+    return _candidate_subsystem(project, dir_name).upper().replace("-", "") + "-CAND"
 
 
 def sync_candidates(db: sqlite3.Connection, project: str,
@@ -488,12 +570,16 @@ def sync_candidates(db: sqlite3.Connection, project: str,
     if not candidates_dir.exists():
         return 0
     added = 0
-    now = datetime.utcnow().isoformat(timespec="seconds")
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
 
     rejections = parse_rejections(log_dir) if log_dir else {}
 
     for entry in sorted(candidates_dir.iterdir()):
         if not entry.is_dir():
+            continue
+        # The same symlink-guard as in sync_findings: the candidates directory is written by
+        # the agent, a symlink pointing outward would lead the read beyond candidates/.
+        if not str(entry.resolve()).startswith(str(candidates_dir.resolve())):
             continue
         desc_file = entry / "description.md"
         if not desc_file.exists():
@@ -506,16 +592,22 @@ def sync_candidates(db: sqlite3.Connection, project: str,
         conf_avg = _weighted_avg(conf)
         reason = rejections.get(subsystem)
 
-        finding_id = (subsystem.upper().replace("SYSTEMD-", "")
-                      .replace("-", "") + "-CAND")
+        finding_id = _candidate_finding_id(project, subsystem)
 
         cur = db.execute(
             """SELECT id, status FROM findings
                WHERE project=? AND subsystem=?
                AND status='confirmed'""",
-            (project, subsystem.removeprefix("systemd-")),
+            (project, _candidate_subsystem(project, subsystem)),
         )
         if cur.fetchone():
+            # The candidate matured into a confirmed finding. Previously here was just
+            # `continue`, and the *-CAND line, inserted BEFORE confirmation, hung
+            # forever — one finding was duplicated in the DB and the report.
+            db.execute(
+                "DELETE FROM findings WHERE project=? AND finding_id=? AND status='rejected'",
+                (project, finding_id),
+            )
             continue
 
         cur = db.execute(

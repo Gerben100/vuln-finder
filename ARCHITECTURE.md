@@ -109,8 +109,8 @@ v0.0.7
 ╟──────────────────────────────────────────────────────────────────────────────╢
 ║ observability:                                                               ║
 ║   • _session_tailer → log/<ts>_session.log                                   ║
-║       lead (no prefix) + [mapper] + [worker N] + [skeptic N]                 ║
-║   • ctx-metrics: context per-role (lead/worker/mapper/skeptic)               ║
+║       lead + [mapper] + [worker N] + [repro N] + [skeptic N]                 ║
+║   • ctx-metrics: context per-role (lead/worker/repro/mapper/skeptic)         ║
 ║       once per CONTEXT_METRIC_INTERVAL (h) → block in progress.md            ║
 ║       final metrics → [ctx-metrics] block at the end of session.log          ║
 ║   • session_health.log: outcome/dur/rc/cause — one line per session          ║
@@ -125,7 +125,7 @@ v0.0.7
 │ Type A — Memory-safety (crash, OOB, UAF, overflow) — 5 files:               │
 │   ▣ fuzztarget.c ..... fuzzing target for the whole subsystem (.c/.cpp)      │
 │   ▣ repro.sh ......... self-sufficient reproduction script                   │
-│   ▣ asan.log ......... sanitizer output (or «NOT_REPRODUCED: reason»)        │
+│   ▣ asan.log ......... sanitizer output from exactly this repro.sh           │
 │   ▣ code_location.txt  file:line + HEAD commit                               │
 │   ▣ description.md ... Severity · threat model · component · recommendation  │
 │                                                                              │
@@ -136,7 +136,7 @@ v0.0.7
 │   ▣ description.md ... Severity · threat model · component · recommendation  │
 │                                                                              │
 │ Common:                                                                      │
-│   ▣ session/ ......... transcript: session.log + lead/worker/mapper-*.jsonl  │
+│   ▣ session/ ......... transcript: session.log + <role>-*.jsonl              │
 │   ▣ description.md → 10 stages: worker 2, repro-worker 2, skeptic 8          │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
@@ -149,11 +149,11 @@ v0.0.7
 │ severity.py — shared severity-parsing module, used by db.py,                 │
 │   orchestrator.py, generate_report.py                                        │
 │                                                                              │
-│ db.py → research.db  (SQLite, schema v10):                                   │
+│ db.py → research.db  (SQLite, schema v11):                                   │
 │   ▣ meta ............ key-value (schema_version)                             │
-│   ▣ research ........ subsystem → file → status                              │
+│   ▣ research ........ subsystem → file → status (historical, not read)       │
 │   ▣ findings ........ confidence across 10 stages + weighted average conf_avg│
-│   ▣ sessions ........ ctx-metrics per-role (+ skeptic), duration, rc         │
+│   ▣ sessions ........ ctx-metrics per-role (5 roles), duration, rc           │
 │                                                                              │
 │ reaudit-queue: conf_avg ≤ 5 or a stage ≤ 3 → reaudit-queue.md in workspace  │
 │   mapper reads the queue and prioritizes reaudit before new targets          │

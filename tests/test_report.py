@@ -67,3 +67,46 @@ class TestMdToHtml:
         long_text = "a\n" * 1000
         result = generate_report.md_to_html_simple(long_text, max_chars=100)
         assert len(result) < len(long_text)
+
+
+class TestLoadFindingFormats:
+    """The report must understand both finding formats from finding-format.md:
+    memory-safety (repro.sh + asan.log) and logical (poc.sh + evidence.log)."""
+
+    def _finding(self, tmp_path, name, files):
+        d = tmp_path / "systemd" / name
+        d.mkdir(parents=True)
+        (d / "description.md").write_text("Severity: LOW\n\n# " + name + "\n")
+        for f in files:
+            (d / f).write_text("x")
+        return d
+
+    def test_memory_safety_format(self, tmp_path):
+        d = self._finding(tmp_path, "A-001", ["repro.sh", "asan.log", "fuzztarget.c"])
+        f = generate_report.load_finding(d)
+        assert f["has_repro"] and f["repro_name"] == "repro.sh"
+        assert f["has_evidence"] and f["evidence_name"] == "asan.log"
+        assert f["has_fuzztarget"]
+
+    def test_logical_format(self, tmp_path):
+        d = self._finding(tmp_path, "B-001", ["poc.sh", "evidence.log"])
+        f = generate_report.load_finding(d)
+        assert f["has_repro"] and f["repro_name"] == "poc.sh"
+        assert f["has_evidence"] and f["evidence_name"] == "evidence.log"
+        assert not f["has_fuzztarget"]
+
+    def test_poc_py_counts_as_repro(self, tmp_path):
+        d = self._finding(tmp_path, "C-001", ["poc.py"])
+        f = generate_report.load_finding(d)
+        assert f["has_repro"] and f["repro_name"] == "poc.py"
+        assert not f["has_evidence"]
+
+    def test_nothing_attached(self, tmp_path):
+        d = self._finding(tmp_path, "D-001", [])
+        f = generate_report.load_finding(d)
+        assert not f["has_repro"] and not f["has_evidence"]
+
+    def test_card_lists_artifacts(self, tmp_path):
+        d = self._finding(tmp_path, "E-001", ["poc.sh", "evidence.log"])
+        html = generate_report.finding_card(generate_report.load_finding(d))
+        assert "poc.sh" in html and "evidence.log" in html

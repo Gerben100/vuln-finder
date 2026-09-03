@@ -58,7 +58,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
 
 **Host side:** `orchestrator.py` manages containers, syncs findings to SQLite (`db.py`), generates HTML report (`generate_report.py`).
 
-**Container side:** `instance.py` runs Claude sessions in a loop with backoff. Each session invokes the `/fuzz-lead` skill which spawns sub-agents.
+**Container side:** `instance.py` runs Claude sessions in a loop with backoff. Each session invokes the `/fuzz-lead` skill which spawns sub-agents. The session tailer labels each sub-agent by role (`_detect_role`: mapper / worker / repro / skeptic) — the label drives both the log prefix and the per-role context columns in `sessions`.
 
 **Skills** (in `skills/`, mounted read-only): define agent methodology as slash commands. Five roles: `fuzz-lead` (coordinator), `mapper` (attack surface manager, `mode: pick`), `fuzz-worker` (auditor), `repro-worker` (writes repro.sh/poc.sh, runs it clean), `skeptic` (adversarial verifier).
 
@@ -100,7 +100,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 | `workspace/<project>/progress.md` | Lead agent's journal |
 | `workspace/<project>/security-policy.md` | Attack surface map |
 | `workspace/<project>/reaudit-queue.md` | Low-confidence findings for re-audit |
-| `research.db` | SQLite (schema v10, WAL mode) |
+| `research.db` | SQLite (schema v11, WAL mode) |
 | `report.html` | Generated HTML dashboard |
 
 ## Testing
