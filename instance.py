@@ -26,10 +26,10 @@ RESTART_PAUSE = int(os.environ.get("RESTART_PAUSE", "60"))  # base pause between
 BG_WAIT_CEILING_MS = (os.environ.get("BG_WAIT_CEILING_MS", "").strip()
                       or str(SESSION_SECS * 1000))
 # Total research time (hours) until the campaign fully stops. Empty/0 = no
-# limit (default — forever). This is a cap on ALL the container's work
-# (unlike SESSION_HOURS — the length of a single session), resilient to restarts:
-# the campaign start is persisted in logs/.research_started.
-RESEARCH_HOURS = os.environ.get("RESEARCH_HOURS", "").strip()
+# limit. The default is synced with config.env. This is a cap on ALL the work
+# of the container (unlike SESSION_HOURS — the length of a single session), resilient to
+# restarts: the campaign start is persisted in logs/.research_started.
+RESEARCH_HOURS = os.environ.get("RESEARCH_HOURS", "30").strip()
 try:
     RESEARCH_SECS = float(RESEARCH_HOURS) * 3600 if RESEARCH_HOURS else 0.0
 except ValueError:

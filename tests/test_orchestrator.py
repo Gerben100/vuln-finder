@@ -1,4 +1,5 @@
 """Tests for orchestrator.py parsing functions."""
+import re
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -106,3 +107,35 @@ class TestCountFindings:
             result = orchestrator.count_findings("proj")
         assert result["total"] == 1
         assert result["severities"] == {}
+
+
+class TestConfigDefaultsAreSynced:
+    """config.env — the single source of settings: you fill it in, then
+    run start.sh. The defaults in code must match it, otherwise a direct
+    launch and launch via start.sh behave differently.
+    """
+
+    BASE = Path(__file__).parent.parent
+    CFG_RE = re.compile(r'^:\s*"\$\{(\w+):=([^}]*)\}"', re.M)
+    GET_RE = re.compile(r'os\.environ\.get\("(\w+)",\s*"([^"]*)"\)')
+
+    def _config(self):
+        return dict(self.CFG_RE.findall((self.BASE / "config.env").read_text()))
+
+    def _defaults(self, module):
+        return dict(self.GET_RE.findall((self.BASE / module).read_text()))
+
+    def test_orchestrator_matches_config(self):
+        cfg, code = self._config(), self._defaults("orchestrator.py")
+        mismatched = {k: (cfg[k], code[k]) for k in code if k in cfg and cfg[k] != code[k]}
+        assert not mismatched, f"config.env vs orchestrator.py: {mismatched}"
+
+    def test_instance_matches_config(self):
+        cfg, code = self._config(), self._defaults("instance.py")
+        mismatched = {k: (cfg[k], code[k]) for k in code if k in cfg and cfg[k] != code[k]}
+        assert not mismatched, f"config.env vs instance.py: {mismatched}"
+
+    def test_container_env_knobs_are_declared_in_config(self):
+        cfg = self._config()
+        missing = sorted(k for k in orchestrator.CONTAINER_ENV if k not in cfg)
+        assert not missing, f"knobs without a line in config.env: {missing}"

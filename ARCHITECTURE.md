@@ -233,7 +233,7 @@ v0.0.7
 │ CLAUDE_MODEL_REPRO ....... model for repro-worker (default claude-opus-4-6)  │
 │ CLAUDE_MODE .............. fuzz (default) | fix (non-working: skill removed) │
 │ SESSION_HOURS ............ length of one session (default 8)                  │
-│ RESEARCH_HOURS ........... overall campaign ceiling (empty = ∞)              │
+│ RESEARCH_HOURS ........... overall campaign ceiling (default 30, empty = ∞)  │
 │ RESTART_PAUSE ............ base pause between sessions, sec (default 60)     │
 │ CONTEXT_WINDOW ........... model window size, tokens (default 1000000)       │
 │ CONTEXT_METRIC_INTERVAL .. ctx-metrics update frequency, sec (default 3600)  │
@@ -244,12 +244,13 @@ v0.0.7
 └──────────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────── TESTS ─────────────────────────────────────────────────────┐
-│ tests/         — pytest suite (115 test cases)                               │
+│ tests/         — pytest suite (unit tests for host and container)            │
 │ pyproject.toml — pytest config + dependencies                                │
 │                                                                              │
 │ Modules covered: db.py, orchestrator.py, generate_report.py,                 │
 │   instance.py (classify_cause, build_prompt, ctx_total, detect_role),        │
 │   severity.py                                                                │
+│ Invariant: defaults in code == config.env (TestConfigDefaultsAreSynced)      │
 │                                                                              │
 │ Run: python3 -m pytest tests/ -v                                             │
 └──────────────────────────────────────────────────────────────────────────────┘

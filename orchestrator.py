@@ -37,7 +37,7 @@ CONTAINER_ENV = {
     "CONTEXT_METRIC_INTERVAL": os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"),
     "CONTEXT_WINDOW":          os.environ.get("CONTEXT_WINDOW", "1000000"),
     "SESSION_HOURS":           os.environ.get("SESSION_HOURS", "8"),
-    "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", ""),
+    "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", "30"),
     "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),
     "BG_WAIT_CEILING_MS":      os.environ.get("BG_WAIT_CEILING_MS", ""),
     "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6"),
