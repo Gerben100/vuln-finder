@@ -161,8 +161,13 @@ the call argument and in env `PROJECT_NAME`.
     it only proposes targets. For each subsystem in the batch, find its record
     (`grep` by name) and update `Status:` via Edit:
     - Finding → `CLOSED → <ID> <SEVERITY>, conf avg N.N (min N)`
-    - No finding → `CLOSED — session N, HEAD <commit>, confidence high`
-    - Interrupted → `INTERRUPTED — session N`
+    - No finding AND `conf_fuzzing ≥ 3` → `CLOSED — session N, HEAD <commit>, confidence high`
+    - **`conf_fuzzing ≤ 2` due to environment constraints** (bash/fork unavailable,
+      seccomp, sandbox) → **`INTERRUPTED — session N, reason: <reason>`**.
+      This is NOT CLOSED: code audit without fuzzing is an incomplete audit. INTERRUPTED
+      means the mapper will suggest the subsystem again upon recovery
+      environment. Don't mark CLOSED just because the code review is done.
+    - Interrupted for another reason → `INTERRUPTED — session N`
     **Do not spawn an Agent for this** — it's a simple text replacement.
 
 12. **You update `progress.md` and clean up the queue.** Append the session details — one
