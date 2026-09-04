@@ -151,11 +151,12 @@ v0.1.0
 │ severity.py — shared severity-parsing module, used by db.py,                 │
 │   orchestrator.py, generate_report.py                                        │
 │                                                                              │
-│ db.py → research.db  (SQLite, schema v11):                                   │
+│ db.py → research.db  (SQLite, schema v12):                                   │
 │   ▣ meta ............ key-value (schema_version)                             │
 │   ▣ research ........ subsystem → file → status (historical, not read)       │
 │   ▣ findings ........ confidence across 10 stages + weighted average conf_avg│
-│   ▣ sessions ........ ctx-metrics per-role (5 roles), duration, rc           │
+│   ▣ sessions ........ ctx-metrics per-role (5 roles), exit_code, duration    │
+│   ▣ audits .......... subsystem audit result (conf_audit/fuzzing)            │
 │                                                                              │
 │ reaudit-queue: conf_avg ≤ 5 or a stage ≤ 3 → reaudit-queue.md in workspace  │
 │   mapper reads the queue and prioritizes reaudit before new targets          │

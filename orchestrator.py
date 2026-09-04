@@ -28,7 +28,6 @@ SYNC_INTERVAL = int(os.environ.get("SYNC_INTERVAL", "600"))   # cycle period, se
 CONTAINER_PREFIX = "cfuzz"
 MEMORY_GB = int(os.environ.get("MEMORY_GB", "20"))  # container memory limit, GB
 CPUS = int(os.environ.get("CPUS", "10"))            # container CPU limit, cores
-PIDS_LIMIT = int(os.environ.get("PIDS_LIMIT", "1280"))       # process ceiling
 TMPFS_SIZE_MB = int(os.environ.get("TMPFS_SIZE_MB", "2560")) # tmpfs on /tmp, MB
 _SAFE_PROJECT_RE = _re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]*$')
 
@@ -204,7 +203,7 @@ SecurityLabelDisable=true
 Tmpfs=/tmp:rw,noexec,nosuid,size={TMPFS_SIZE_MB}m
 
 # Resources
-PidsLimit={PIDS_LIMIT}
+PidsLimit=-1
 Memory={MEMORY_GB}g
 
 # Volumes
@@ -297,7 +296,7 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
         "--dns=127.0.0.53",
         # ── Security ──────────────────────────────────────────────
         "--tmpfs", f"/tmp:rw,noexec,nosuid,size={TMPFS_SIZE_MB}m",
-        "--pids-limit", str(PIDS_LIMIT),
+        "--pids-limit", "-1",
         f"--memory={MEMORY_GB}g",
         f"--cpus={CPUS}",
         # ── Volumes ──────────────────────────────────────────────────────
@@ -429,16 +428,20 @@ def sync_db(projects: list[str]) -> None:
         for p in projects:
             sync_candidates_from_container(p)
             cand_dir = REJECTED_DIR / p
+            subs_dir = WORKSPACE_DIR / p / "subsystems"
             stats = research_db.sync_project(
                 db, p, findings_dir=FINDINGS_DIR / p,
                 log_dir=LOG_DIR / p,
-                candidates_dir=cand_dir if cand_dir.exists() else None)
+                candidates_dir=cand_dir if cand_dir.exists() else None,
+                subsystems_dir=subs_dir if subs_dir.exists() else None)
             if stats["new_findings"]:
                 log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
             if stats.get("new_candidates"):
                 log.info("  DB %-20s  +%d candidates (rejected)", p, stats["new_candidates"])
             if stats.get("new_sessions"):
                 log.info("  DB %-20s  +%d sessions", p, stats["new_sessions"])
+            if stats.get("new_audits"):
+                log.info("  DB %-20s  +%d audits", p, stats["new_audits"])
             n = research_db.write_reaudit_queue(
                 db, p, workspace_dir=WORKSPACE_DIR / p)
             if n:

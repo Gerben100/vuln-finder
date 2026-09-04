@@ -1,10 +1,11 @@
 """
 The research DB (SQLite).
 
-Four tables:
+Five tables:
   meta     — schema version
   findings — each candidate with the confidence for each stage (weighted)
   sessions — per-session context metrics (lead/worker/repro/mapper/skeptic)
+  audits   — the subsystem's audit result (conf_audit/conf_fuzzing, status)
   research — subsystem → file → status; a historical snapshot, no readers
 
 The orchestrator is the only writer, syncs from findings/ every cycle.
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from severity import parse_severity
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 _MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
 SCHEMA = """\
@@ -93,12 +94,21 @@ CREATE TABLE IF NOT EXISTS sessions (
     ctx_repro_pct     INTEGER DEFAULT 0,
     ctx_repro_tokens  INTEGER DEFAULT 0,
 
-    started_at       TEXT,
-    ended_at         TEXT,
     exit_code        INTEGER,
     duration_sec     INTEGER DEFAULT 0,
 
     UNIQUE(project, session_id)
+);
+
+CREATE TABLE IF NOT EXISTS audits (
+    id             INTEGER PRIMARY KEY,
+    project        TEXT NOT NULL,
+    subsystem      TEXT NOT NULL,
+    conf_audit     INTEGER DEFAULT 0,
+    conf_fuzzing   INTEGER DEFAULT 0,
+    status         TEXT DEFAULT 'in_progress',
+    updated_at     TEXT,
+    UNIQUE(project, subsystem)
 );
 """
 
@@ -144,6 +154,17 @@ def _migrate(db: sqlite3.Connection) -> None:
             db.execute(
                 "ALTER TABLE sessions ADD COLUMN ctx_repro_tokens INTEGER DEFAULT 0"
             )
+
+    if old < 12:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
+        if "started_at" in cols:
+            keep = [r[1] for r in db.execute("PRAGMA table_info(sessions)")
+                    if r[1] not in ("started_at", "ended_at")]
+            col_list = ", ".join(keep)
+            db.execute(f"CREATE TABLE _sessions_tmp AS SELECT {col_list} FROM sessions")
+            db.execute("DROP TABLE sessions")
+            db.execute("ALTER TABLE _sessions_tmp RENAME TO sessions")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_sess ON sessions(project, session_id)")
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -258,22 +279,22 @@ def _parse_session_log(text: str) -> dict | None:
         return None
     info: dict = {"session_num": int(m.group(1))}
 
+    started_at = None
     m = _SESSION_STARTED_RE.search(text)
     if m:
-        info["started_at"] = m.group(1)
+        started_at = m.group(1)
 
     m = _SESSION_END_RE.search(text)
     if m:
         info["exit_code"] = int(m.group(1))
-        info["ended_at"] = m.group(2)
-
-    if info.get("started_at") and info.get("ended_at"):
-        try:
-            t0 = datetime.fromisoformat(info["started_at"])
-            t1 = datetime.fromisoformat(info["ended_at"])
-            info["duration_sec"] = int((t1 - t0).total_seconds())
-        except ValueError:
-            pass
+        ended_at = m.group(2)
+        if started_at:
+            try:
+                t0 = datetime.fromisoformat(started_at)
+                t1 = datetime.fromisoformat(ended_at)
+                info["duration_sec"] = int((t1 - t0).total_seconds())
+            except ValueError:
+                pass
 
     for m in _CTX_ROW_RE.finditer(text):
         agent = m.group(1).strip()
@@ -508,14 +529,14 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_mapper_pct=?, ctx_mapper_tokens=?,
                     ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
                     ctx_repro_pct=?, ctx_repro_tokens=?,
-                    ended_at=?, exit_code=?, duration_sec=?
+                    exit_code=?, duration_sec=?
                   WHERE id=?""",
                 (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
                  info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
-                 info.get("ended_at"), info.get("exit_code"),
+                 info.get("exit_code"),
                  info.get("duration_sec", 0),
                  existing["id"]),
             )
@@ -528,16 +549,72 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_mapper_pct, ctx_mapper_tokens,
                     ctx_skeptic_pct, ctx_skeptic_tokens,
                     ctx_repro_pct, ctx_repro_tokens,
-                    started_at, ended_at, exit_code, duration_sec)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    exit_code, duration_sec)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, session_id,
                  info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
                  info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
-                 info.get("started_at"), info.get("ended_at"),
                  info.get("exit_code"), info.get("duration_sec", 0)),
+            )
+            added += 1
+
+    db.commit()
+    return added
+
+
+# ─── Sync audits ──────────────────────────────────────────────────────────
+
+_AUDIT_CONF_RE = re.compile(
+    r"^conf_(audit|fuzzing)\s*:\s*(\d+)", re.MULTILINE
+)
+_AUDIT_DONE_RE = re.compile(
+    r"(?:COMPLETED|CLOSED|CLOSED|DONE)", re.IGNORECASE
+)
+
+
+def sync_audits(db: sqlite3.Connection, project: str,
+                subsystems_dir: Path) -> int:
+    if not subsystems_dir.exists():
+        return 0
+    added = 0
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+
+    for md_file in sorted(subsystems_dir.glob("*.md")):
+        subsystem = md_file.stem
+        text = md_file.read_text(errors="replace")[:_MAX_DESC_SIZE]
+
+        conf_audit = 0
+        conf_fuzzing = 0
+        for m in _AUDIT_CONF_RE.finditer(text):
+            if m.group(1) == "audit":
+                conf_audit = int(m.group(2))
+            elif m.group(1) == "fuzzing":
+                conf_fuzzing = int(m.group(2))
+
+        status = "closed" if _AUDIT_DONE_RE.search(text) else "in_progress"
+
+        cur = db.execute(
+            "SELECT id FROM audits WHERE project=? AND subsystem=?",
+            (project, subsystem),
+        )
+        existing = cur.fetchone()
+
+        if existing:
+            db.execute(
+                """UPDATE audits SET
+                    conf_audit=?, conf_fuzzing=?, status=?, updated_at=?
+                  WHERE id=?""",
+                (conf_audit, conf_fuzzing, status, now, existing["id"]),
+            )
+        else:
+            db.execute(
+                """INSERT INTO audits
+                   (project, subsystem, conf_audit, conf_fuzzing, status, updated_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (project, subsystem, conf_audit, conf_fuzzing, status, now),
             )
             added += 1
 
@@ -675,7 +752,8 @@ def sync_candidates(db: sqlite3.Connection, project: str,
 
 def sync_project(db: sqlite3.Connection, project: str,
                  findings_dir: Path, log_dir: Path | None = None,
-                 candidates_dir: Path | None = None) -> dict:
+                 candidates_dir: Path | None = None,
+                 subsystems_dir: Path | None = None) -> dict:
     nf = sync_findings(db, project, findings_dir)
     nc = 0
     if candidates_dir:
@@ -683,7 +761,11 @@ def sync_project(db: sqlite3.Connection, project: str,
     ns = 0
     if log_dir:
         ns = sync_sessions(db, project, log_dir)
-    return {"new_findings": nf, "new_candidates": nc, "new_sessions": ns}
+    na = 0
+    if subsystems_dir:
+        na = sync_audits(db, project, subsystems_dir)
+    return {"new_findings": nf, "new_candidates": nc, "new_sessions": ns,
+            "new_audits": na}
 
 
 # ─── Reaudit queue ──────────────────────────────────────────────────────────

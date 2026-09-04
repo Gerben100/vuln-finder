@@ -418,5 +418,58 @@ class TestMigrationToV11:
         cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
         assert {"ctx_repro_pct", "ctx_repro_tokens"} <= cols
         assert db.execute(
-            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"] == "11"
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"] == "12"
+        db.close()
+
+
+class TestMigrationToV12:
+    def test_v11_db_drops_timestamps_adds_audits(self, tmp_path):
+        import sqlite3
+        p = tmp_path / "old.db"
+        con = sqlite3.connect(str(p))
+        con.executescript(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);"
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, project TEXT,"
+            "  session_id TEXT, started_at TEXT, ended_at TEXT, exit_code INTEGER);"
+            "INSERT INTO meta VALUES('schema_version','11');"
+            "INSERT INTO sessions VALUES(1,'proj','s1','2026-01-01','2026-01-02',0);"
+        )
+        con.commit()
+        con.close()
+
+        db = research_db.open_db(p)
+        cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
+        assert "started_at" not in cols
+        assert "ended_at" not in cols
+        assert "exit_code" in cols
+        assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
+        audits_cols = {r[1] for r in db.execute("PRAGMA table_info(audits)")}
+        assert {"conf_audit", "conf_fuzzing", "subsystem", "status"} <= audits_cols
+        assert db.execute(
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"] == "12"
+        db.close()
+
+
+class TestSyncAudits:
+    def test_parses_subsystem_files(self, tmp_path):
+        subs = tmp_path / "subsystems"
+        subs.mkdir()
+        (subs / "journald.md").write_text(
+            "## Status — COMPLETED\nconf_audit: 8\nconf_fuzzing: 6\n"
+        )
+        (subs / "resolved.md").write_text(
+            "## Status\nconf_audit: 7\nconf_fuzzing: 5\n"
+        )
+        db = research_db.open_db(tmp_path / "test.db")
+        n = research_db.sync_audits(db, "test", subs)
+        assert n == 2
+        rows = db.execute("SELECT * FROM audits ORDER BY subsystem").fetchall()
+        assert rows[0]["subsystem"] == "journald"
+        assert rows[0]["conf_audit"] == 8
+        assert rows[0]["status"] == "closed"
+        assert rows[1]["subsystem"] == "resolved"
+        assert rows[1]["conf_audit"] == 7
+        assert rows[1]["status"] == "in_progress"
+        n2 = research_db.sync_audits(db, "test", subs)
+        assert n2 == 0
         db.close()
