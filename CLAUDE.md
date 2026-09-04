@@ -101,7 +101,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 | `workspace/<project>/security-policy.md` | Attack surface map |
 | `workspace/<project>/reaudit-queue.md` | Low-confidence findings for re-audit |
 | `workspace/<project>/targets.md` | Mapper's target queue, consumed over several sessions |
-| `research.db` | SQLite (schema v11, WAL mode) |
+| `research.db` | SQLite (schema v12, WAL mode) |
 | `report.html` | Generated HTML dashboard |
 
 ## Testing
@@ -154,7 +154,7 @@ libssl-devel
 
 Containers run with `--network host` (agent needs internet for `git clone` and API access). AI agents run with `--dangerously-skip-permissions` (arbitrary command execution). `sudo` inside the container is passwordless and unrestricted (`NOPASSWD: ALL`) — agents install arbitrary build dependencies for the audited project themselves.
 
-**Isolated:** memory (cgroup), PIDs, /tmp (noexec tmpfs), credentials (copied, not bind-mounted for write). All four ceilings are `config.env` knobs: `MEMORY_GB`, `CPUS`, `PIDS_LIMIT`, `TMPFS_SIZE_MB`.
+**Isolated:** memory (cgroup), /tmp (noexec tmpfs), credentials (copied, not bind-mounted for write). Ceilings are `config.env` knobs: `MEMORY_GB`, `CPUS`, `TMPFS_SIZE_MB`. PIDs are unlimited; `instance.py` kills orphan processes between sessions.
 
 **Not isolated:** network (host stack), filesystem within container (agent has full access).
 

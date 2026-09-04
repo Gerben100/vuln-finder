@@ -436,6 +436,43 @@ def _attach_session_to_findings(session_start: float, readable_log: Path) -> int
     return attached
 
 
+def _cleanup_orphans(session_start: float) -> None:
+    """Kills orphaned session processes (compilers, fuzzers, etc.),
+    that outlived the main claude process and may exhaust the PID limit."""
+    my_pid = os.getpid()
+    try:
+        entries = [int(p.name) for p in Path("/proc").iterdir() if p.name.isdigit()]
+    except OSError:
+        return
+    to_kill = []
+    for pid in entries:
+        if pid <= 1 or pid == my_pid:
+            continue
+        try:
+            ppid = int(Path(f"/proc/{pid}/status").read_text()
+                       .split("PPid:")[1].split()[0])
+        except (OSError, IndexError, ValueError):
+            continue
+        # A child of instance.py (ppid == my_pid) or an orphan (ppid == 1, adopted by init)
+        if ppid not in (my_pid, 1):
+            continue
+        to_kill.append(pid)
+    if not to_kill:
+        return
+    for pid in to_kill:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    time.sleep(2)
+    for pid in to_kill:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    print(f"[cleanup] killed {len(to_kill)} orphan processes between sessions", flush=True)
+
+
 def run_session(session_num: int) -> dict:
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     log_path = LOGS_DIR / f"{ts}_session{session_num:03d}.log"
@@ -537,6 +574,8 @@ def run_session(session_num: int) -> dict:
     if pgid is not None:
         with _CHILD_LOCK:
             _CHILD_PGIDS.discard(pgid)
+
+    _cleanup_orphans(session_start)
 
     duration = time.time() - session_start
 
