@@ -421,7 +421,7 @@ def sync_findings(db: sqlite3.Connection, project: str,
                      if "-" in finding_id else finding_id)
 
         cur = db.execute(
-            "SELECT id FROM findings WHERE project=? AND finding_id=?",
+            "SELECT 1 FROM findings WHERE project=? AND finding_id=?",
             (project, finding_id),
         )
         existing = cur.fetchone()
@@ -437,7 +437,7 @@ def sync_findings(db: sqlite3.Connection, project: str,
                     conf_repro=?, conf_evidence=?,
                     conf_novelty=?, conf_severity=?,
                     conf_avg=?, status=?, updated_at=?
-                  WHERE id=?""",
+                  WHERE project=? AND finding_id=?""",
                 (sev, info.get("bug_type"), info.get("title"),
                  info.get("commit_hash"), info.get("file_path"),
                  conf["conf_audit"], conf["conf_fuzzing"],
@@ -446,7 +446,7 @@ def sync_findings(db: sqlite3.Connection, project: str,
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
                  conf_avg, _status_from_severity(sev), now,
-                 existing["id"]),
+                 project, finding_id),
             )
         else:
             found_at = None
@@ -511,7 +511,7 @@ def sync_sessions(db: sqlite3.Connection, project: str,
         session_id = log_file.stem
 
         cur = db.execute(
-            "SELECT id FROM sessions WHERE project=? AND session_id=?",
+            "SELECT 1 FROM sessions WHERE project=? AND session_id=?",
             (project, session_id),
         )
         existing = cur.fetchone()
@@ -530,7 +530,7 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
                     ctx_repro_pct=?, ctx_repro_tokens=?,
                     exit_code=?, duration_sec=?
-                  WHERE id=?""",
+                  WHERE project=? AND session_id=?""",
                 (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
@@ -538,7 +538,7 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                  info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
                  info.get("exit_code"),
                  info.get("duration_sec", 0),
-                 existing["id"]),
+                 project, session_id),
             )
         else:
             db.execute(
@@ -597,7 +597,7 @@ def sync_audits(db: sqlite3.Connection, project: str,
         status = "closed" if _AUDIT_DONE_RE.search(text) else "in_progress"
 
         cur = db.execute(
-            "SELECT id FROM audits WHERE project=? AND subsystem=?",
+            "SELECT 1 FROM audits WHERE project=? AND subsystem=?",
             (project, subsystem),
         )
         existing = cur.fetchone()
@@ -606,8 +606,8 @@ def sync_audits(db: sqlite3.Connection, project: str,
             db.execute(
                 """UPDATE audits SET
                     conf_audit=?, conf_fuzzing=?, status=?, updated_at=?
-                  WHERE id=?""",
-                (conf_audit, conf_fuzzing, status, now, existing["id"]),
+                  WHERE project=? AND subsystem=?""",
+                (conf_audit, conf_fuzzing, status, now, project, subsystem),
             )
         else:
             db.execute(
@@ -689,7 +689,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
             continue
 
         cur = db.execute(
-            "SELECT id FROM findings WHERE project=? AND finding_id=?",
+            "SELECT 1 FROM findings WHERE project=? AND finding_id=?",
             (project, finding_id),
         )
         existing = cur.fetchone()
@@ -705,7 +705,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                     conf_repro=?, conf_evidence=?,
                     conf_novelty=?, conf_severity=?,
                     conf_avg=?, updated_at=?
-                  WHERE id=?""",
+                  WHERE project=? AND finding_id=?""",
                 (sev, info.get("bug_type"), info.get("title"),
                  info.get("commit_hash"), info.get("file_path"), reason,
                  conf["conf_audit"], conf["conf_fuzzing"],
@@ -714,7 +714,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
                  conf_avg, now,
-                 existing["id"]),
+                 project, finding_id),
             )
         else:
             found_at = None
