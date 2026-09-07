@@ -208,7 +208,9 @@ def _emit_jsonl_line(d: dict, prefix: str, log_file: "IO") -> None:
             elif name in ("Write", "Edit"):
                 log_file.write(f"{prefix}[write] {inp.get('file_path','')}\n")
             elif name == "Agent":
-                log_file.write(f"{prefix}[agent] {inp.get('description','')[:100]}\n")
+                model = inp.get("model", "")
+                model_tag = f" model={model}" if model else ""
+                log_file.write(f"{prefix}[agent]{model_tag} {inp.get('description','')[:100]}\n")
     log_file.flush()
 
 

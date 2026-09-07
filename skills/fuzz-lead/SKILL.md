@@ -7,13 +7,28 @@ description: The LEAD agent for auditing an upstream project. Receives targets f
 
 ## CRITICAL RULE: models
 
-When calling Agent, **ALWAYS** pass `model` **EXACTLY** as the string from the env variable.
-Read the env via `echo $CLAUDE_MODEL_WORKER` and pass **this string as is**.
-**FORBIDDEN:**
-- Replacing `claude-opus-5` with `claude-opus-4-8`, `opus`, or anything else
-- Replacing `claude-opus-4-6` with `claude-opus-4-8`, `opus`, or anything else
-- "Fix" or "update" the model version
-- Changing the model on a safeguard block — instead, narrow the scope of the task
+When calling Agent, **ALWAYS** pass `model` **EXACTLY** as the full string from
+env variable. It is **FORBIDDEN** to shorten or change the string:
+
+| Role | ENV | Example value | **FORBIDDEN** to pass |
+|---|---|---|---|
+| mapper | `$CLAUDE_MODEL_MAPPER` | `claude-opus-5` | `opus`, `opus-5`, `claude-opus-4-8` |
+| worker | `$CLAUDE_MODEL_WORKER` | `claude-opus-5` | `opus`, `opus-5`, `claude-opus-4-8` |
+| repro | `$CLAUDE_MODEL_REPRO` | `claude-opus-4-6` | `opus`, `opus-4-6`, `claude-opus-4-8` |
+| skeptic | `$CLAUDE_MODEL_SKEPTIC` | `claude-opus-4-6` | `opus`, `opus-4-6`, `claude-opus-4-8` |
+
+**How to do it right:**
+1. Read the env: `echo $CLAUDE_MODEL_REPRO` → `claude-opus-4-6`
+2. In the Agent pass **the same string in full**: `model: "claude-opus-4-6"`
+
+**If `echo` returned `claude-opus-4-6` — pass `claude-opus-4-6`.**
+**If `echo` returned `claude-opus-5` — pass `claude-opus-5`.**
+
+The string `opus` is a **DIFFERENT model** (Opus 4.8), NOT an abbreviation. Passing
+`opus` instead of `claude-opus-4-6` will break repro-worker (cyber-safeguard blocks
+exploit code on Opus 4.8).
+
+Changing the model on a safeguard block is also FORBIDDEN — narrow the task scope.
 
 This is not a recommendation — it is a hard requirement. Violation = session failure.
 
