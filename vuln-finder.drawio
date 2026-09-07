@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net">
   <diagram name="vuln-finder" id="yeAKBaRyV9ym5Wo99M-U">
-    <mxGraphModel dx="1400" dy="1050" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="1500" math="0" shadow="0">
+    <mxGraphModel dx="1400" dy="1050" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="1700" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -37,7 +37,7 @@
         <mxCell id="HOST_LOOP" parent="1" vertex="1" value="⟳ sync loop (600s)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;ensure_container&lt;br&gt;sync_db · report_findings&lt;br&gt;report_session_health&lt;br&gt;generate_report&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;">
           <mxGeometry x="50" y="185" width="190" height="100" as="geometry" />
         </mxCell>
-        <mxCell id="HOST_DB" parent="1" vertex="1" value="&lt;b&gt;research.db&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;research · findings&lt;br&gt;sessions · meta&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#fff2cc;strokeColor=#d6b656;">
+        <mxCell id="HOST_DB" parent="1" vertex="1" value="&lt;b&gt;research.db&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;research · findings&lt;br&gt;sessions · audits · meta&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#fff2cc;strokeColor=#d6b656;">
           <mxGeometry x="290" y="190" width="130" height="80" as="geometry" />
         </mxCell>
         <mxCell id="HOST_REPORT" parent="1" vertex="1" value="&lt;b&gt;report.html&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;severity stats&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;">
@@ -47,7 +47,7 @@
           <mxGeometry x="610" y="200" width="140" height="55" as="geometry" />
         </mxCell>
 
-        <!-- inputs → HOST_BG: each vertically down -->
+        <!-- inputs → HOST_BG -->
         <mxCell id="e_in1" parent="1" edge="1" source="IN_list" target="HOST_BG" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.1;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
@@ -79,19 +79,19 @@
         <mxCell id="CONT_BG" parent="1" vertex="1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;arcSize=4;">
           <mxGeometry x="30" y="350" width="730" height="170" as="geometry" />
         </mxCell>
-        <mxCell id="CONT_LBL" parent="1" vertex="1" value="CONTAINER · cfuzz-&lt;project&gt;  (pids 256 · mem 4G · cpus 2)" style="text;html=1;align=left;verticalAlign=top;fontStyle=1;fontSize=12;strokeColor=none;fillColor=none;">
-          <mxGeometry x="40" y="355" width="500" height="20" as="geometry" />
+        <mxCell id="CONT_LBL" parent="1" vertex="1" value="CONTAINER · cfuzz-&lt;project&gt;  (pids unlimited · mem 20G · cpus 10)" style="text;html=1;align=left;verticalAlign=top;fontStyle=1;fontSize=12;strokeColor=none;fillColor=none;">
+          <mxGeometry x="40" y="355" width="530" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="CONT_ENTRY" parent="1" vertex="1" value="&lt;b&gt;entrypoint.sh&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;deps · creds · setpriv&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
+        <mxCell id="CONT_ENTRY" parent="1" vertex="1" value="&lt;b&gt;entrypoint.sh&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;deps · creds · skills sync&lt;br&gt;setpriv uid 1000&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
           <mxGeometry x="50" y="390" width="160" height="50" as="geometry" />
         </mxCell>
-        <mxCell id="CONT_INST" parent="1" vertex="1" value="&lt;b&gt;instance.py&lt;/b&gt; (uid 1000)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;⟳ run_session → pause&lt;br&gt;backoff on SHORT_FAIL&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
-          <mxGeometry x="260" y="385" width="190" height="55" as="geometry" />
+        <mxCell id="CONT_INST" parent="1" vertex="1" value="&lt;b&gt;instance.py&lt;/b&gt; (uid 1000)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;⟳ run_session → pause&lt;br&gt;backoff on SHORT_FAIL&lt;br&gt;orphan cleanup between sessions&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
+          <mxGeometry x="260" y="382" width="210" height="62" as="geometry" />
         </mxCell>
         <mxCell id="CONT_SESSION" parent="1" vertex="1" value="&lt;b&gt;claude -p /fuzz-lead&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;one session = one batch&lt;br&gt;timeout SESSION_HOURS&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;">
-          <mxGeometry x="500" y="385" width="190" height="55" as="geometry" />
+          <mxGeometry x="520" y="385" width="190" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="CONT_PERSIST" parent="1" vertex="1" value="Persistence:  progress.md · security-policy.md · subsystems/*.md · /memory · reaudit-queue.md" style="text;html=1;align=left;verticalAlign=middle;fontSize=10;fontStyle=2;fontColor=#666666;strokeColor=none;fillColor=none;">
+        <mxCell id="CONT_PERSIST" parent="1" vertex="1" value="Persistence:  progress.md · security-policy.md · targets.md · subsystems/*.md · /memory · reaudit-queue.md" style="text;html=1;align=left;verticalAlign=middle;fontSize=10;fontStyle=2;fontColor=#666666;strokeColor=none;fillColor=none;">
           <mxGeometry x="50" y="460" width="700" height="20" as="geometry" />
         </mxCell>
         <mxCell id="CONT_LIMITS" parent="1" vertex="1" value="RESEARCH_HOURS → .research_done → orchestrator doesn't revive" style="text;html=1;align=left;verticalAlign=middle;fontSize=10;fontStyle=2;fontColor=#666666;strokeColor=none;fillColor=none;">
@@ -113,76 +113,100 @@
 
         <!-- ══════════ SESSION PIPELINE ══════════ -->
         <mxCell id="PIPE_BG" parent="1" vertex="1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e6f2ff;strokeColor=#6c8ebf;arcSize=4;">
-          <mxGeometry x="30" y="570" width="730" height="490" as="geometry" />
+          <mxGeometry x="30" y="570" width="730" height="640" as="geometry" />
         </mxCell>
         <mxCell id="PIPE_LBL" parent="1" vertex="1" value="SESSION · fuzz-lead — coordinator (one batch of subsystems)" style="text;html=1;align=left;verticalAlign=top;fontStyle=1;fontSize=12;strokeColor=none;fillColor=none;">
           <mxGeometry x="40" y="575" width="500" height="20" as="geometry" />
         </mxCell>
 
-        <!-- reaudit-queue: left, between the title and mapper -->
+        <!-- targets.md queue: top left -->
+        <mxCell id="TARGETS_Q" parent="1" vertex="1" value="&lt;b&gt;targets.md&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;target queue from mapper&lt;br&gt;≥ N → mapper not needed&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;">
+          <mxGeometry x="50" y="610" width="175" height="38" as="geometry" />
+        </mxCell>
+
+        <!-- reaudit-queue: left, below targets -->
         <mxCell id="OUT_REAUDIT" parent="1" vertex="1" value="&lt;b&gt;reaudit-queue.md&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;conf_avg ≤ 5 or stage ≤ 3&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;">
-          <mxGeometry x="50" y="620" width="155" height="45" as="geometry" />
+          <mxGeometry x="50" y="653" width="175" height="38" as="geometry" />
         </mxCell>
 
         <!-- ① Mapper pick -->
-        <mxCell id="S_MAPPER_PICK" parent="1" vertex="1" value="&lt;b&gt;① MAPPER&lt;/b&gt; (Agent)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;mode: pick · N subsystems&lt;br&gt;security-policy.md → ASSIGNMENTS&lt;br&gt;priority: reaudit &gt; aborted &gt; new&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
-          <mxGeometry x="260" y="610" width="280" height="70" as="geometry" />
+        <mxCell id="S_MAPPER_PICK" parent="1" vertex="1" value="&lt;b&gt;① MAPPER&lt;/b&gt; (Agent)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;mode: pick · N subsystems&lt;br&gt;security-policy.md → ASSIGNMENTS&lt;br&gt;priority: reaudit &gt; aborted &gt; new&lt;br&gt;&lt;i&gt;skipped if targets.md is full&lt;/i&gt;&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="280" y="610" width="280" height="80" as="geometry" />
         </mxCell>
 
-        <!-- ② Worker (no stack — parallelism shown by the label) -->
-        <mxCell id="S_WORKER" parent="1" vertex="1" value="&lt;b&gt;② APPRENTICE&lt;/b&gt; (Agent, fuzz-worker)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;code audit → guard check →&lt;br&gt;ASAN/UBSAN → fuzzing → repro&lt;br&gt;→ candidates/&amp;lt;subsystem&amp;gt;/&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
-          <mxGeometry x="260" y="720" width="240" height="100" as="geometry" />
+        <!-- ② Worker -->
+        <mxCell id="S_WORKER" parent="1" vertex="1" value="&lt;b&gt;② APPRENTICE&lt;/b&gt; (Agent, fuzz-worker)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;code audit → guard check →&lt;br&gt;ASAN/UBSAN → fuzzing&lt;br&gt;→ candidates/&amp;lt;subsystem&amp;gt;/&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="280" y="730" width="240" height="80" as="geometry" />
         </mxCell>
-        <!-- ×N — right of the block, not on the arrows' path -->
+        <!-- ×N — right of the block -->
         <mxCell id="W_NLABEL" parent="1" vertex="1" value="× N&#10;in parallel" style="text;html=1;align=left;verticalAlign=middle;fontStyle=1;fontColor=#82b366;strokeColor=none;fillColor=none;">
-          <mxGeometry x="510" y="720" width="40" height="40" as="geometry" />
+          <mxGeometry x="530" y="730" width="40" height="40" as="geometry" />
         </mxCell>
 
         <!-- Worker confidence — right edge -->
-        <mxCell id="W_CONF" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;conf_audit · conf_fuzzing&lt;br&gt;conf_repro · conf_evidence&lt;br&gt;each 1–10&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;dashed=1;">
-          <mxGeometry x="570" y="745" width="160" height="50" as="geometry" />
+        <mxCell id="W_CONF" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;conf_audit · conf_fuzzing&lt;br&gt;each 1–10&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;dashed=1;">
+          <mxGeometry x="590" y="745" width="140" height="40" as="geometry" />
         </mxCell>
 
-        <!-- ③ Skeptic -->
-        <mxCell id="S_SKEPTIC" parent="1" vertex="1" value="&lt;b&gt;③ SKEPTIC&lt;/b&gt; (Agent, skeptic)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;independent candidate verification&lt;br&gt;stance: «the candidate is false»&lt;br&gt;CONFIRMED or REJECTED&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;">
-          <mxGeometry x="260" y="870" width="240" height="70" as="geometry" />
+        <!-- ③ Repro-worker -->
+        <mxCell id="S_REPRO" parent="1" vertex="1" value="&lt;b&gt;③ REPRO&lt;/b&gt; (Agent, repro-worker)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;dedup · repro.sh/poc.sh · clean run&lt;br&gt;model: Opus 4.6 (no cyber-safeguard)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="280" y="850" width="260" height="60" as="geometry" />
+        </mxCell>
+        <!-- Repro confidence — right edge -->
+        <mxCell id="R_CONF" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;conf_repro · conf_evidence&lt;br&gt;each 1–10&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;dashed=1;">
+          <mxGeometry x="590" y="855" width="140" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ④ Skeptic -->
+        <mxCell id="S_SKEPTIC" parent="1" vertex="1" value="&lt;b&gt;④ SKEPTIC&lt;/b&gt; (Agent, skeptic)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;independent candidate verification&lt;br&gt;stance: «the candidate is false»&lt;br&gt;CONFIRMED or REJECTED&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;">
+          <mxGeometry x="280" y="950" width="260" height="70" as="geometry" />
         </mxCell>
         <!-- Skeptic confidence — right edge -->
-        <mxCell id="SK_CONF" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;conf_format · conf_code_review&lt;br&gt;conf_guards · conf_trust&lt;br&gt;conf_repro · conf_evidence&lt;br&gt;conf_novelty · conf_severity&lt;br&gt;any ≤ 2 → REJECTED&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;dashed=1;">
-          <mxGeometry x="560" y="860" width="170" height="85" as="geometry" />
+        <mxCell id="SK_CONF" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;conf_format · conf_code_review&lt;br&gt;conf_guards · conf_trust&lt;br&gt;conf_repro · conf_evidence (re-)&lt;br&gt;conf_novelty · conf_severity&lt;br&gt;any essential ≤ 2 → REJECTED&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;dashed=1;">
+          <mxGeometry x="570" y="935" width="175" height="85" as="geometry" />
         </mxCell>
 
-        <!-- ④ Mapper update -->
-        <mxCell id="S_MAPPER_UPD" parent="1" vertex="1" value="&lt;b&gt;④ MAPPER&lt;/b&gt; (Agent)&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;mode: update · batch statuses&lt;br&gt;→ security-policy.md&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
-          <mxGeometry x="260" y="980" width="240" height="55" as="geometry" />
+        <!-- ⑤ Lead updates statuses -->
+        <mxCell id="S_LEAD_UPD" parent="1" vertex="1" value="&lt;b&gt;⑤ LEAD&lt;/b&gt; updates statuses&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;security-policy.md (CLOSED/INTERRUPTED)&lt;br&gt;progress.md · cleans targets.md&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;">
+          <mxGeometry x="280" y="1060" width="260" height="60" as="geometry" />
         </mxCell>
 
-        <!-- ── PIPELINE: main flow, single vertical axis x=380 ── -->
+        <!-- ── PIPELINE: main flow ── -->
 
-        <!-- session(x=595) → mapper pick(x=456): bend in the empty gap y=525 -->
+        <!-- session → mapper pick -->
         <mxCell id="e_p1" parent="1" edge="1" source="CONT_SESSION" target="S_MAPPER_PICK" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.7;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
-        <!-- mapper pick → worker: straight down along x=380 -->
+        <!-- mapper pick → worker -->
         <mxCell id="e_p2" parent="1" edge="1" source="S_MAPPER_PICK" target="S_WORKER" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.43;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
-        <!-- worker → skeptic: straight down along x=380 -->
-        <mxCell id="e_p3" parent="1" edge="1" source="S_WORKER" target="S_SKEPTIC" value="candidates" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;fontSize=10;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
+        <!-- worker → repro-worker -->
+        <mxCell id="e_p2b" parent="1" edge="1" source="S_WORKER" target="S_REPRO" value="candidates" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;fontSize=10;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.46;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry">
             <mxPoint as="offset" x="20" y="0" />
           </mxGeometry>
         </mxCell>
 
-        <!-- skeptic → mapper update: straight down along x=380 -->
-        <mxCell id="e_p4" parent="1" edge="1" source="S_SKEPTIC" target="S_MAPPER_UPD" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
+        <!-- repro-worker → skeptic -->
+        <mxCell id="e_p3" parent="1" edge="1" source="S_REPRO" target="S_SKEPTIC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.46;exitY=1;exitDx=0;exitDy=0;entryX=0.46;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
-        <!-- worker → conf: right, extends beyond W_NLABEL -->
+        <!-- skeptic → lead update -->
+        <mxCell id="e_p4" parent="1" edge="1" source="S_SKEPTIC" target="S_LEAD_UPD" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;exitX=0.46;exitY=1;exitDx=0;exitDy=0;entryX=0.46;entryY=0;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- worker → conf: right -->
         <mxCell id="e_wc" parent="1" edge="1" source="S_WORKER" target="W_CONF" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;dashed=1;strokeColor=#82b366;exitX=1;exitY=0.6;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- repro → conf: right -->
+        <mxCell id="e_rc" parent="1" edge="1" source="S_REPRO" target="R_CONF" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;dashed=1;strokeColor=#82b366;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
@@ -191,58 +215,63 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
+        <!-- targets.md → mapper pick: right -->
+        <mxCell id="e_tq" parent="1" edge="1" source="TARGETS_Q" target="S_MAPPER_PICK" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=classic;strokeColor=#d6b656;fontSize=10;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
         <!-- reaudit → mapper pick: right -->
-        <mxCell id="e_fb3" parent="1" edge="1" source="OUT_REAUDIT" target="S_MAPPER_PICK" value="priority #1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=classic;strokeColor=#82b366;fontSize=10;fontColor=#82b366;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
+        <mxCell id="e_fb3" parent="1" edge="1" source="OUT_REAUDIT" target="S_MAPPER_PICK" value="priority #1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=classic;strokeColor=#82b366;fontSize=10;fontColor=#82b366;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
         <!-- ══════════ OUTPUTS ══════════ -->
         <mxCell id="OUT_FINDINGS" parent="1" vertex="1" value="&lt;b&gt;findings/&lt;project&gt;/&lt;ID&gt;/&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Memory-safety: fuzztarget.c · repro.sh · asan.log&lt;br&gt;Logic: poc.sh · evidence.log&lt;br&gt;+ code_location.txt · description.md · session/&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;">
-          <mxGeometry x="130" y="1110" width="350" height="80" as="geometry" />
+          <mxGeometry x="130" y="1260" width="350" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="OUT_LOG" parent="1" vertex="1" value="&lt;b&gt;session.log&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[mapper] [worker N]&lt;br&gt;[skeptic N] + ctx-metrics&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
-          <mxGeometry x="530" y="1110" width="150" height="60" as="geometry" />
+        <mxCell id="OUT_LOG" parent="1" vertex="1" value="&lt;b&gt;session.log&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[mapper] [worker N]&lt;br&gt;[repro] [skeptic N]&lt;br&gt;+ ctx-metrics&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;">
+          <mxGeometry x="530" y="1260" width="150" height="65" as="geometry" />
         </mxCell>
 
-        <!-- mapper update → findings: down -->
-        <mxCell id="e_o1" parent="1" edge="1" source="S_MAPPER_UPD" target="OUT_FINDINGS" value="CONFIRMED" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;fontSize=10;fontColor=#b85450;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
+        <!-- lead update → findings: down -->
+        <mxCell id="e_o1" parent="1" edge="1" source="S_LEAD_UPD" target="OUT_FINDINGS" value="CONFIRMED" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;fontSize=10;fontColor=#b85450;exitX=0.46;exitY=1;exitDx=0;exitDy=0;entryX=0.77;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
         <!-- ══════════ FEEDBACK ══════════ -->
 
-        <!-- findings → db: down-right-up along x=850 (behind all blocks) -->
+        <!-- findings → db: down-right-up along x=850 -->
         <mxCell id="e_fb1" parent="1" edge="1" source="OUT_FINDINGS" target="HOST_DB" value="sync_db" style="rounded=1;html=1;dashed=1;endArrow=classic;strokeColor=#d6b656;fontSize=10;fontColor=#d6b656;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.7;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="410" y="1210" />
-              <mxPoint x="850" y="1210" />
+              <mxPoint x="410" y="1370" />
+              <mxPoint x="850" y="1370" />
               <mxPoint x="850" y="246" />
             </Array>
           </mxGeometry>
         </mxCell>
 
-        <!-- db → reaudit: down through gap y=320, left along x=15 (behind all blocks) -->
+        <!-- db → reaudit: down through gap, left along x=15 -->
         <mxCell id="e_fb2" parent="1" edge="1" source="HOST_DB" target="OUT_REAUDIT" value="reaudit queue" style="rounded=1;html=1;dashed=1;endArrow=classic;strokeColor=#d6b656;fontSize=10;fontColor=#d6b656;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="355" y="320" />
               <mxPoint x="15" y="320" />
-              <mxPoint x="15" y="600" />
-              <mxPoint x="128" y="600" />
+              <mxPoint x="15" y="643" />
+              <mxPoint x="138" y="643" />
             </Array>
           </mxGeometry>
         </mxCell>
 
         <!-- ══════════ LEGEND ══════════ -->
         <mxCell id="LEG_BG" parent="1" vertex="1" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#b3b3b3;dashed=1;">
-          <mxGeometry x="30" y="1240" width="730" height="55" as="geometry" />
+          <mxGeometry x="30" y="1390" width="730" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="LEG1" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;🟦 input · 🟧 coordination · 🟩 audit (worker/mapper) · 🟪 verification (skeptic) · 🟥 finding · 🟨 DB/report · ⬜ infrastructure&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;">
-          <mxGeometry x="40" y="1245" width="700" height="20" as="geometry" />
+        <mxCell id="LEG1" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;🟦 input · 🟧 coordination · 🟩 audit (worker/mapper/repro) · 🟪 verification (skeptic) · 🟥 finding · 🟨 DB/report · ⬜ infrastructure&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;">
+          <mxGeometry x="40" y="1395" width="700" height="20" as="geometry" />
         </mxCell>
         <mxCell id="LEG2" parent="1" vertex="1" value="&lt;font style=&quot;font-size:10px&quot;&gt;── solid = main flow · - - dashed = feedback / metadata · ×N = in parallel&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;">
-          <mxGeometry x="40" y="1268" width="700" height="20" as="geometry" />
+          <mxGeometry x="40" y="1418" width="700" height="20" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
