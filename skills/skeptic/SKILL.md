@@ -99,9 +99,17 @@ The entry is beyond the trust boundary, the actor is untrusted → **conf_trust:
    If `$CLAUDE_MODEL_REPRO` is non-empty — pass the `model` parameter to Agent.
    After the repro-worker returns — **rerun the repro from scratch** (items 1–4).
    If after fixing it still doesn't reproduce → **conf_repro: 1–2**.
-6. A forbidden pattern (self-written driver, `#include source.c`,
-   stub/mock, a direct call to an internal function, manual structures) →
-   **conf_repro: 1–2** (specify the pattern).
+6. **Check self-containment.** The script must contain `git clone` and
+   a build from source. Run:
+   ```sh
+   grep -c 'git clone' repro.sh   # should be ≥ 1
+   grep -c '/app/workspace' repro.sh  # should be 0
+   grep -c 'build-asan/' repro.sh     # should be 0
+   ```
+   References to `/app/workspace/`, `build-asan/`, `subsystems/` or pre-built
+   binaries → **call the repro-worker to rewrite it**. Don't accept it.
+   Forbidden pattern (`#include source.c`, stub/mock, direct call
+   internal function, manual structures) → **conf_repro: 1–2**.
    Reproduces stably in a clean environment → **conf_repro: 8–10**.
 
 ## Step 6. Check the ASAN/evidence log

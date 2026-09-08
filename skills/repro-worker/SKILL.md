@@ -43,34 +43,59 @@ The apprentice's files are already there:
    - Fixed → return **«FIXED: <patch commit>»**, don't write a repro.
    - Duplicate → return **«DUPLICATE: <ID of the existing finding>»**.
 
-5. **You write repro.sh / poc.sh.** The requirements are —
-   [references/repro-requirements.md](references/repro-requirements.md).
-   Skeleton — [templates/repro.sh](templates/repro.sh).
+5. **You write repro.sh / poc.sh.** Read the template
+   `/app/workspace/.claude/skills/repro-worker/templates/repro.sh` — **fill in
+   it, don't write it from scratch**. Detailed requirements —
+   `/app/workspace/.claude/skills/repro-worker/references/repro-requirements.md`.
 
-   **Key rules:**
-   - Self-contained: `git clone` → build → crash/effect. From an empty directory.
-   - Crash/effect through the **real interface** (the project's real binary/daemon/API).
-   - ASAN/UBSAN by default. Impractically slow → plain build, expect a signal.
-   - `set -uo pipefail`, explicit success checks for each step.
+   ### HARD REQUIREMENTS (violation = skeptic's rejection)
 
-   **Forbidden patterns:**
+   **A. The script is SELF-CONTAINED — works in an empty container without /app/workspace.**
+   - `git clone <repo> && git checkout <commit>` — downloads the sources itself.
+   - Builds the project from sources (meson/cmake/make/gcc) inside the script.
+   - Working directory — `mktemp -d`, your own files — `HERE="$(cd "$(dirname "$0")" && pwd)"`.
+
+   **B. References to `/app/workspace/` are FORBIDDEN.**
+   - No `/app/workspace/systemd`, `/app/workspace/subsystems/`,
+     `/app/workspace/candidates/`, `build-asan/`, `build-libfuzzer/`.
+   - The only exception: `$HERE` (the finding's own folder) for PoC files
+     (poc.bin, mkfakesys.py), which sit next to repro.sh.
+
+   **C. Pre-built binaries are FORBIDDEN.**
+   - Don't use others' builds. Build it yourself in the script.
+
+   **D. FORBIDDEN:**
    - `#include "path/to/source.c"` — including the source for `static`
    - Hand-written stub/mock instead of real implementations
    - Directly calling an internal function from your own `main()`, bypassing the dispatcher
    - Manually building input structures instead of the real call path
 
-6. **You run it cleanly.** From an empty directory: `bash repro.sh` (or `bash poc.sh`).
+   **E. Crash/effect through the REAL INTERFACE** of the project (CLI/daemon/API).
+   ASAN/UBSAN by default. `set -uo pipefail`, explicit checks for each step.
+
+6. **SELF-CHECK (mandatory before submitting).** Check the script you wrote:
+   ```sh
+   # These commands must return 0 lines:
+   grep -n '/app/workspace' repro.sh  # → 0 matches
+   grep -n 'build-asan/'   repro.sh  # → 0 matches
+   grep -n 'subsystems/'   repro.sh  # → 0 matches
+   ```
+   If grep found matches — **fix** the script before submitting. Don't submit with
+   hardcoded paths. Also check: is there a `git clone` in the script? If not —
+   the script isn't self-contained, rewrite it.
+
+7. **You run it cleanly.** From an empty directory: `bash repro.sh` (or `bash poc.sh`).
    - Memory-safety: expect an ASAN crash or a signal-based crash (exit ≥ 128).
    - Logic: expect an observable effect (file in the wrong place, thread hung, memory grew).
    - Did not reproduce → **fix and retry**. Don't submit a non-working repro.
 
-7. **You generate asan.log / evidence.log.** From **this exact** run of repro.sh/poc.sh.
+8. **You generate asan.log / evidence.log.** From **this exact** run of repro.sh/poc.sh.
    - Memory-safety: `asan.log` — ASAN/UBSAN output with function names and file:line
      (build with `-g -fno-omit-frame-pointer`).
    - Logic: `evidence.log` — real output (journald, strace, ls, curl),
      proving the effect.
 
-8. **You update description.md.** Add the scores:
+9. **You update description.md.** Add the scores:
    ```
    conf_repro:    N  — reproduction
    conf_evidence: N  — ASAN/evidence log
