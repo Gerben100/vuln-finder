@@ -58,8 +58,25 @@ if [ -d /app/skills ]; then
     rm -rf /app/workspace/.claude/skills
     mkdir -p /app/workspace/.claude/skills
     cp -a /app/skills/. /app/workspace/.claude/skills/
+
+    # Substitute the model aliases ($CLAUDE_MODEL_*) into fuzz-lead SKILL.md,
+    # so the lead sees the concrete alias (opus/sonnet) right in the skill text.
+    LEAD_SKILL=/app/workspace/.claude/skills/fuzz-lead/SKILL.md
+    if [ -f "$LEAD_SKILL" ]; then
+        sed -i \
+            -e "s|\\\$CLAUDE_MODEL_MAPPER|${CLAUDE_MODEL_MAPPER}|g" \
+            -e "s|\\\$CLAUDE_MODEL_WORKER|${CLAUDE_MODEL_WORKER}|g" \
+            -e "s|\\\$CLAUDE_MODEL_REPRO|${CLAUDE_MODEL_REPRO}|g" \
+            -e "s|\\\$CLAUDE_MODEL_SKEPTIC|${CLAUDE_MODEL_SKEPTIC}|g" \
+            "$LEAD_SKILL"
+        echo "[entrypoint] Model values substituted in fuzz-lead skill."
+    fi
+
     echo "[entrypoint] Skills synced to workspace."
 fi
+
+# Agent definitions (mapper, repro-worker, skeptic) are passed via --agents
+# flag in instance.py → claude CLI. The .claude/agents/ files are not needed.
 
 chown -R 1000:1000 /app/workspace/.claude 2>/dev/null || true
 

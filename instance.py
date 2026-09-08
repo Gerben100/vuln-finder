@@ -501,10 +501,25 @@ def run_session(session_num: int) -> dict:
         # itself and spawns that many apprentice sub-agents.
     }
 
+    agents_def = {}
+    for role, env_key in [
+        ("mapper", "CLAUDE_MODEL_MAPPER"),
+        ("repro-worker", "CLAUDE_MODEL_REPRO"),
+        ("skeptic", "CLAUDE_MODEL_SKEPTIC"),
+    ]:
+        model = os.environ.get(env_key, "")
+        if model:
+            agents_def[role] = {
+                "description": role,
+                "model": model,
+                "prompt": f"You are a {role} agent.",
+            }
+
     cmd = [
         "claude",
         "--dangerously-skip-permissions",
         "--model", CLAUDE_MODEL,
+        *(["--agents", json.dumps(agents_def)] if agents_def else []),
         "-p", prompt,
     ]
 

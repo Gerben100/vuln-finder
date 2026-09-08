@@ -5,32 +5,17 @@ description: The LEAD agent for auditing an upstream project. Receives targets f
 
 # Lead audit agent
 
-## CRITICAL RULE: models
+## Sub-agent models
 
-When calling Agent, **ALWAYS** pass `model` **EXACTLY** as the full string from
-env variable. It is **FORBIDDEN** to shorten or change the string:
+The Agent tool accepts only aliases (`opus`/`sonnet`/`haiku`/`fable`) in the parameter
+`model` — full model IDs are rejected with InputValidationError.
 
-| Role | ENV | Example value | **FORBIDDEN** to pass |
-|---|---|---|---|
-| mapper | `$CLAUDE_MODEL_MAPPER` | `claude-opus-5` | `opus`, `opus-5`, `claude-opus-4-8` |
-| worker | `$CLAUDE_MODEL_WORKER` | `claude-opus-5` | `opus`, `opus-5`, `claude-opus-4-8` |
-| repro | `$CLAUDE_MODEL_REPRO` | `claude-opus-4-6` | `opus`, `opus-4-6`, `claude-opus-4-8` |
-| skeptic | `$CLAUDE_MODEL_SKEPTIC` | `claude-opus-4-6` | `opus`, `opus-4-6`, `claude-opus-4-8` |
+For **worker**: pass `model: "$CLAUDE_MODEL_WORKER"`.
 
-**How to do it right:**
-1. Read the env: `echo $CLAUDE_MODEL_REPRO` → `claude-opus-4-6`
-2. In the Agent pass **the same string in full**: `model: "claude-opus-4-6"`
-
-**If `echo` returned `claude-opus-4-6` — pass `claude-opus-4-6`.**
-**If `echo` returned `claude-opus-5` — pass `claude-opus-5`.**
-
-The string `opus` is a **DIFFERENT model** (Opus 4.8), NOT an abbreviation. Passing
-`opus` instead of `claude-opus-4-6` will break repro-worker (cyber-safeguard blocks
-exploit code on Opus 4.8).
-
-Changing the model on a safeguard block is also FORBIDDEN — narrow the task scope.
-
-This is not a recommendation — it is a hard requirement. Violation = session failure.
+For **mapper**, **repro**, and **skeptic**: pass `subagent_type: "mapper"` /
+`subagent_type: "repro-worker"` / `subagent_type: "skeptic"` **without the parameter
+`model`** — the model is set in the agent definition (`--agents` CLI flag).
+If you pass `model`, it overrides the definition.
 
 ---
 
@@ -76,8 +61,7 @@ the call argument and in env `PROJECT_NAME`.
    c. There is no queue, or it's small or invalid — you spawn an `Agent`:
       «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
       mode: pick, N: <N × QUEUE_DEPTH>, project: <project name>.»
-      **YOU MUST** pass the `model` parameter to Agent **EXACTLY** as the string from
-      `$CLAUDE_MODEL_MAPPER` — unchanged, no version substitution.
+      Pass `subagent_type: "mapper"` **without the `model` parameter**.
       Write the whole returned block into `targets.md`, take the first `N` from there.
 
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
@@ -119,8 +103,7 @@ the call argument and in env `PROJECT_NAME`.
    To repeat an interrupted one — tell it to read `subsystems/<subsystem>.md` and continue.
    For reaudit — specify the concrete weak stages from the mapper's task:
    «raise conf_fuzzing: currently 3, needs ≥ 7».
-   **MANDATORY** pass the `model` parameter to each Agent **EXACTLY** as the string from
-   `$CLAUDE_MODEL_WORKER` — unchanged, without replacing the version.
+   Pass `model: "$CLAUDE_MODEL_WORKER"` to each Agent.
 
    **`Agent` is SYNCHRONOUS.** It blocks until the apprentice finishes. Don't end the turn earlier —
    you'll cut off the apprentice.
@@ -132,14 +115,7 @@ the call argument and in env `PROJECT_NAME`.
    «Read the repro-worker skill (`/app/workspace/.claude/skills/repro-worker/SKILL.md`)
    and write repro.sh/poc.sh for the candidate in
    `/app/workspace/candidates/<subsystem>/`.»
-   **MANDATORY** pass the `model` parameter to Agent **EXACTLY** as the string from
-   `$CLAUDE_MODEL_REPRO` — unchanged, without «fixes», without replacing the version.
-   If env = `claude-opus-4-6` → pass `model: "claude-opus-4-6"`.
-   Do NOT replace it with `claude-opus-4-8`, `opus`, or any other value.
-   On a safeguard block — narrow the task scope, do NOT change the model.
-
-   **The repro-worker runs on Opus 4.6** — it has no cyber-safeguard,
-   which is critical for writing repro/exploit code.
+   Pass `subagent_type: "repro-worker"` **without the `model` parameter**.
 
 7. **You process the repro-worker's result.**
    If it returned «FIXED» or «DUPLICATE» — don't send it to the skeptic, record in `progress.md`
@@ -152,10 +128,7 @@ the call argument and in env `PROJECT_NAME`.
    For each candidate you spawn an `Agent` with the instruction: «Read the `skeptic` skill
    (`/app/workspace/.claude/skills/skeptic/SKILL.md`) and verify the candidate in
    `/app/workspace/candidates/<subsystem>/`. Return CONFIRMED or REJECTED with a reason.»
-   **MANDATORY** pass the `model` parameter to Agent **EXACTLY** as the string from
-   `$CLAUDE_MODEL_SKEPTIC` — unchanged, without replacing the version.
-   If env = `claude-opus-4-6` → pass `model: "claude-opus-4-6"`.
-   Do NOT replace it with `claude-opus-4-8`, `opus`, or any other value.
+   Pass `subagent_type: "skeptic"` **without the `model` parameter**.
 
    **HARD RULE: you do NOT verify candidates yourself.** «Lead, skeptic role» —
    is forbidden. The skeptic must be a separate Agent. Self-verification = no verification.
