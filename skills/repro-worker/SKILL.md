@@ -25,11 +25,17 @@ The apprentice's files are already there:
    - **Memory-safety** — crash, OOB, UAF, overflow → you write `repro.sh`
    - **Logic** — path traversal, ordering bug, resource exhaustion → you write `poc.sh`
 
-2. **You read the code.** Open the file:line from `code_location.txt`. Read the context
+2. **You analyze the ASAN/crash logs from the apprentice.** If there is an `asan-raw.log` or
+   `crash-*` files in `subsystems/<subsystem>/` — read and analyze: error type
+   (heap-buffer-overflow, stack-buffer-overflow, use-after-free, etc.), root cause
+   from the stack trace, confirmation of the apprentice's hypothesis from `description.md`. The apprentice
+   saved the raw logs but didn't analyze them — that's your task.
+
+3. **You read the code.** Open the file:line from `code_location.txt`. Read the context
    (50 lines around). Understand how to reach this code through the **real interface**
    the project (CLI, daemon, API, protocol). The description of the path — in `description.md`.
 
-3. **You check dedup and novelty (mandatory before repro).**
+4. **You check dedup and novelty (mandatory before repro).**
    - Is the bug alive on HEAD? `git log --all --oneline -- <file>`, `git blame <file>`.
      Find out whether this line was patched after the commit from `code_location.txt`.
    - Duplicate in `/app/findings/`? Compare with existing findings.
@@ -37,7 +43,7 @@ The apprentice's files are already there:
    - Fixed → return **«FIXED: <patch commit>»**, don't write a repro.
    - Duplicate → return **«DUPLICATE: <ID of the existing finding>»**.
 
-4. **You write repro.sh / poc.sh.** The requirements are —
+5. **You write repro.sh / poc.sh.** The requirements are —
    [references/repro-requirements.md](references/repro-requirements.md).
    Skeleton — [templates/repro.sh](templates/repro.sh).
 
@@ -53,18 +59,18 @@ The apprentice's files are already there:
    - Directly calling an internal function from your own `main()`, bypassing the dispatcher
    - Manually building input structures instead of the real call path
 
-5. **You run it cleanly.** From an empty directory: `bash repro.sh` (or `bash poc.sh`).
+6. **You run it cleanly.** From an empty directory: `bash repro.sh` (or `bash poc.sh`).
    - Memory-safety: expect an ASAN crash or a signal-based crash (exit ≥ 128).
    - Logic: expect an observable effect (file in the wrong place, thread hung, memory grew).
    - Did not reproduce → **fix and retry**. Don't submit a non-working repro.
 
-6. **You generate asan.log / evidence.log.** From **this exact** run of repro.sh/poc.sh.
+7. **You generate asan.log / evidence.log.** From **this exact** run of repro.sh/poc.sh.
    - Memory-safety: `asan.log` — ASAN/UBSAN output with function names and file:line
      (build with `-g -fno-omit-frame-pointer`).
    - Logic: `evidence.log` — real output (journald, strace, ls, curl),
      proving the effect.
 
-7. **You update description.md.** Add the scores:
+8. **You update description.md.** Add the scores:
    ```
    conf_repro:    N  — reproduction
    conf_evidence: N  — ASAN/evidence log

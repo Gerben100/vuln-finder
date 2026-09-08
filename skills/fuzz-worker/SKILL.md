@@ -68,6 +68,12 @@ You do NOT decide what becomes a finding — that is the lead's job.
 6. **Sanitizer confirmation.** Confirm the hypothesis on the real upstream code under
    ASAN/UBSAN. If the sanitizer is impractically slow — a plain build with a signal-based crash.
 
+   **ASAN output — don't analyze, just save it.** Redirect the crash/ASAN output
+   into the file `subsystems/<subsystem>/asan-raw.log`. Record in the checkpoint the fact:
+   «crash present / exit code / log file». **Don't quote or analyze ASAN
+   the stack trace** — that's the repro-worker's job (a different model without the cyber-safeguard).
+   Your task is to show that the hypothesis from the code audit is confirmed by a crash.
+
 7. **Fuzzing is a check, not the primary search.** `fuzztarget.c` — a full
    a fuzzing target per subsystem through a real entry point. Details —
    [references/finding-format.md](references/finding-format.md).
@@ -80,6 +86,10 @@ You do NOT decide what becomes a finding — that is the lead's job.
    - Run the ASAN build on your crafted inputs.
    - If there is libFuzzer/AFL — run mutation fuzzing for at least 5 minutes
      with a seed corpus from existing tests + your crafted inputs.
+
+   **Save crash artifacts, don't analyze them.** The files `crash-*`, `oom-*`,
+   ASAN logs — in `subsystems/<subsystem>/`. In the checkpoint: «N crashes found,
+   logs in <path>». Detailed crash-output analysis is the repro-worker's job.
 
 8. **Severity assessment** — per the threat model, not by the fact of a crash. RCE/write → HIGH/CRITICAL;
    OOB read/disclosure → MEDIUM; local non-trivial access → LOW. No threat
