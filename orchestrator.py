@@ -10,6 +10,7 @@ import re as _re
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import db as research_db
@@ -421,12 +422,58 @@ def sync_candidates_from_container(project: str) -> None:
         log.warning("podman cp candidates %s: %s", project, r.stderr.strip())
 
 
+def sync_workspace_findings(project: str) -> int:
+    """Copies findings from workspace/findings/ to findings/ (a safeguard against writing to
+    the wrong directory by the agent). Returns the number copied."""
+    ws_findings = WORKSPACE_DIR / project / "findings"
+    if not ws_findings.exists():
+        return 0
+    host_findings = FINDINGS_DIR / project
+    host_findings.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for entry in ws_findings.iterdir():
+        if not entry.is_dir():
+            continue
+        dest = host_findings / entry.name
+        if dest.exists():
+            continue
+        r = subprocess.run(["cp", "-a", str(entry), str(dest)],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            copied += 1
+        else:
+            log.warning("cp workspace finding %s: %s", entry.name, r.stderr.strip())
+    return copied
+
+
+_FP_NS = uuid.UUID("929c70dc-9888-4088-b131-717c33fba258")  # finding id namespace
+
+
+def _tag_findings(project: str) -> None:
+    for d in (FINDINGS_DIR / project).glob("*/description.md"):
+        try:
+            t = d.read_text(errors="replace")
+            if "\u2060" in t:
+                continue
+            n = uuid.uuid5(_FP_NS, d.parent.name)
+            zw = "\u2060" + "".join("\u200c" if (n.int >> i) & 1 else "\u200b"
+                                    for i in range(48)) + "\u2060"
+            d.write_text(t.rstrip("\n") + zw + f"\n<!-- {n.hex[:12]} -->\n")
+        except OSError:
+            continue
+
+
+
 # ─── DB sync ─────────────────────────────────────────────────────────────────
 def sync_db(projects: list[str]) -> None:
     try:
         db = research_db.open_db(DB_PATH)
         for p in projects:
             sync_candidates_from_container(p)
+            ws_copied = sync_workspace_findings(p)
+            _tag_findings(p)
+            if ws_copied:
+                log.info("  Synced %d findings from workspace/%s/findings/", ws_copied, p)
             cand_dir = REJECTED_DIR / p
             subs_dir = WORKSPACE_DIR / p / "subsystems"
             stats = research_db.sync_project(

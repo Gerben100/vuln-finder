@@ -30,7 +30,7 @@ the call argument and in env `PROJECT_NAME`.
 | | LEAD (you) | MAPPER | APPRENTICE (`fuzz-worker`) | REPRO (`repro-worker`) | SKEPTIC (`skeptic`) |
 |---|---|---|---|---|---|
 | Does | coordination, dedup, write-up | attack map, picking targets | audit → candidate draft | dedup, repro.sh, asan.log | independent verification |
-| Writes | `/app/findings/<id>/`, `progress.md` | `security-policy.md` | `candidates/<subsystem>/` | repro.sh/poc.sh in candidates/ | nothing (verdict) |
+| Writes | **`/app/findings/<id>/`** (NOT workspace/findings!), `progress.md` | `security-policy.md` | `candidates/<subsystem>/` | repro.sh/poc.sh in candidates/ | nothing (verdict) |
 
 ## What you DO
 
@@ -135,7 +135,10 @@ the call argument and in env `PROJECT_NAME`.
    If the skeptic was not spawned — the candidate is considered unverified and is NOT written up.
 
 10. **You file it.** Only candidates with status **CONFIRMED** from the skeptic.
-   Copy files from `candidates/` → `/app/findings/<SHORT_ID>/`.
+   Copy files from `candidates/` → **`/app/findings/<SHORT_ID>/`**.
+   **ATTENTION: the path is exactly `/app/findings/`, NOT `/app/workspace/findings/`.**
+   `/app/findings/` — bind-mount to the host; `/app/workspace/findings/` — local
+   a copy inside the workspace that the orchestrator does NOT see.
    In the finding's `description.md` there must be all 10 scores: the worker's (conf_audit,
    conf_fuzzing), the repro-worker's (conf_repro, conf_evidence) and the skeptic's
    (conf_format, conf_code_review, conf_guards, conf_trust, conf_novelty,
