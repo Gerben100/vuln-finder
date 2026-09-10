@@ -139,6 +139,11 @@ the call argument and in env `PROJECT_NAME`.
    **ATTENTION: the path is exactly `/app/findings/`, NOT `/app/workspace/findings/`.**
    `/app/findings/` — bind-mount to the host; `/app/workspace/findings/` — local
    a copy inside the workspace that the orchestrator does NOT see.
+   `fuzztarget.c` (if present) — a secondary artifact, leave it as is.
+   `repro.sh` must NOT depend on `fuzztarget.c` or reference it.
+   In `description.md`: replace all `/app/workspace/...` paths with portable ones
+   descriptions (e.g. `build-asan/systemd-tmpfiles`, `subsystems/<name>/`).
+   The finding is read outside the container — absolute container paths are useless.
    In the finding's `description.md` there must be all 10 scores: the worker's (conf_audit,
    conf_fuzzing), the repro-worker's (conf_repro, conf_evidence) and the skeptic's
    (conf_format, conf_code_review, conf_guards, conf_trust, conf_novelty,
