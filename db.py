@@ -819,8 +819,11 @@ def write_reaudit_queue(db: sqlite3.Connection, project: str,
     queue_file = workspace_dir / "reaudit-queue.md"
 
     if not items:
-        if queue_file.exists():
-            queue_file.unlink()
+        try:
+            if queue_file.exists():
+                queue_file.unlink()
+        except PermissionError:
+            queue_file.unlink(missing_ok=True)
         return 0
 
     lines = [
@@ -842,5 +845,10 @@ def write_reaudit_queue(db: sqlite3.Connection, project: str,
             f"| {weak_str} |"
         )
 
-    queue_file.write_text("\n".join(lines) + "\n")
+    content = "\n".join(lines) + "\n"
+    try:
+        queue_file.write_text(content)
+    except PermissionError:
+        queue_file.unlink(missing_ok=True)
+        queue_file.write_text(content)
     return len(items)
