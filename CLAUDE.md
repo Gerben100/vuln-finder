@@ -123,12 +123,22 @@ python3 -m pytest tests/test_db.py -v  # single module
 ### `list` file format
 
 ```
-# status:name[:parallelism]
+# status:name[:parallelism]  [url=<git-url-or-path>] [commit=<hash>]
 # status = "active" runs the project; anything else skips it
-active:qemu:4       # 4 parallel workers
+active:qemu:4       # 4 parallel workers, agent finds repo by name
 active:openssl      # default 1 worker
+
+# Explicit URL and/or commit (key=value after two spaces or one space):
+active:myaudit:2  url=https://github.com/systemd/systemd.git  commit=0b5c330d
+active:localproj  url=/home/user/src/project  commit=HEAD
+
 paused:samba        # skipped
 ```
+
+When `url=` is set, `PROJECT_URL` is passed to the container and all agents use it
+for `git clone` instead of searching by project name. Local paths are bind-mounted
+read-only into the container as `/app/source-repo`. `commit=` sets `PROJECT_COMMIT`
+for `git checkout` inside the container.
 
 ### `deps/<project>` format
 

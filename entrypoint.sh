@@ -80,5 +80,27 @@ fi
 
 chown -R 1000:1000 /app/workspace/.claude 2>/dev/null || true
 
+# Cloning the project from an explicitly specified source (url=/commit= in list).
+# If PROJECT_URL is set and the directory doesn't yet exist — we clone immediately,
+# so that agents don't waste context searching for the repository.
+# The local path /app/source-repo is a read-only bind-mount from the host.
+REPO_DIR="/app/workspace/${PROJECT_NAME}"
+if [ -n "${PROJECT_URL:-}" ] && [ ! -d "$REPO_DIR/.git" ]; then
+    echo "[entrypoint] Cloning the project from $PROJECT_URL ..."
+    git clone "$PROJECT_URL" "$REPO_DIR" || {
+        echo "[entrypoint] ERROR: git clone failed" >&2
+    }
+fi
+if [ -n "${PROJECT_COMMIT:-}" ] && [ -d "$REPO_DIR/.git" ]; then
+    echo "[entrypoint] Checkout $PROJECT_COMMIT ..."
+    git -C "$REPO_DIR" checkout "$PROJECT_COMMIT" 2>/dev/null || \
+    git -C "$REPO_DIR" fetch origin && git -C "$REPO_DIR" checkout "$PROJECT_COMMIT" || {
+        echo "[entrypoint] ERROR: checkout $PROJECT_COMMIT failed" >&2
+    }
+fi
+if [ -d "$REPO_DIR" ]; then
+    chown -R 1000:1000 "$REPO_DIR" 2>/dev/null || true
+fi
+
 # We switch to the non-root user: --dangerously-skip-permissions is forbidden as root
 exec setpriv --reuid=1000 --regid=1000 --init-groups python3 /app/instance.py

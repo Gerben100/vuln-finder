@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import db as research_db
@@ -74,15 +75,27 @@ log = logging.getLogger("orchestrator")
 DEFAULT_PARALLELISM = 1
 
 
-def parse_active_projects() -> list[tuple[str, int]]:
-    """Lines of the format ``status:name[:N]``.
+@dataclass
+class ProjectSpec:
+    name: str
+    parallelism: int = DEFAULT_PARALLELISM
+    url: str = ""
+    commit: str = ""
+
+
+def parse_active_projects() -> list[ProjectSpec]:
+    """Lines of the format ``status:name[:N]  [url=...] [commit=...]``.
+
+    The column part (status:name[:N]) is separated by a colon.
+    After it — optional key=value pairs separated by a space:
+      url=https://github.com/org/repo.git   — URL or absolute path to the project
+      commit=abc1234                         — commit hash for checkout
 
     N — how many apprentice subsystems the lead (fuzz-lead) runs in parallel for this
     project (passed into the container via env SUBSYSTEM_PARALLELISM; the lead itself
     spawns that many sub-agents). Missing or broken → 1.
-    Returns a list of ``(name, parallelism)`` for active projects.
     """
-    projects: list[tuple[str, int]] = []
+    projects: list[ProjectSpec] = []
     with open(LIST_FILE) as f:
         for raw in f:
             line = raw.strip()
@@ -90,7 +103,14 @@ def parse_active_projects() -> list[tuple[str, int]]:
                 continue
             if ":" not in line:
                 continue
-            parts = [p.strip() for p in line.split(":")]
+
+            # Separate the key=value tail from the column part.
+            # Column part: up to the first space (or the whole line).
+            head, _, tail = line.partition("  ")
+            if not tail:
+                head, _, tail = line.partition(" ")
+
+            parts = [p.strip() for p in head.split(":")]
             status = parts[0]
             name = parts[1] if len(parts) > 1 else ""
             if status != "active" or not name:
@@ -104,7 +124,19 @@ def parse_active_projects() -> list[tuple[str, int]]:
                     parallelism = max(1, int(parts[2]))
                 except ValueError:
                     log.warning("list: broken N for %s (%r) → %d", name, parts[2], DEFAULT_PARALLELISM)
-            projects.append((name, parallelism))
+
+            spec = ProjectSpec(name=name, parallelism=parallelism)
+
+            for token in tail.split():
+                if "=" not in token:
+                    continue
+                k, v = token.split("=", 1)
+                if k == "url":
+                    spec.url = v
+                elif k == "commit":
+                    spec.commit = v
+
+            projects.append(spec)
     return projects
 
 
@@ -162,12 +194,14 @@ def build_image() -> None:
     )
 
 
-def _install_quadlet(name: str, project: str, parallelism: int = DEFAULT_PARALLELISM) -> None:
+def _install_quadlet(name: str, spec: ProjectSpec) -> None:
     """
     Creates a Podman Quadlet .container file in ~/.config/containers/systemd/.
     Containers are started manually (no WantedBy) and do not restart automatically.
     All data (workspace, findings, logs) is stored in folders on the host.
     """
+    project = spec.name
+    parallelism = spec.parallelism
     QUADLET_DIR.mkdir(parents=True, exist_ok=True)
     findings_host = FINDINGS_DIR / project
     log_host = LOG_DIR / project
@@ -184,8 +218,27 @@ def _install_quadlet(name: str, project: str, parallelism: int = DEFAULT_PARALLE
         f"Volume={SKILLS_DIR}:/app/skills:ro,z"
         if SKILLS_DIR.exists() else "# no skills dir"
     )
+
+    # Local repo — bind-mount read-only
+    local_repo = None
+    if spec.url and not spec.url.startswith(("http://", "https://", "git://", "ssh://")):
+        local_repo = Path(spec.url).resolve()
+    source_volume = (
+        f"Volume={local_repo}:/app/source-repo:ro,z"
+        if local_repo else "# no local source repo"
+    )
+
     container_env_quadlet = "\n".join(
         f"Environment={k}={v}" for k, v in CONTAINER_ENV.items()
+    )
+    # Project URL/commit
+    project_url_env = (
+        f"Environment=PROJECT_URL={'/app/source-repo' if local_repo else spec.url}"
+        if spec.url else "# no PROJECT_URL"
+    )
+    project_commit_env = (
+        f"Environment=PROJECT_COMMIT={spec.commit}"
+        if spec.commit else "# no PROJECT_COMMIT"
     )
 
     quadlet = f"""\
@@ -214,10 +267,13 @@ Volume={workspace_host}:/app/workspace:z
 Volume={CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z
 {skills_volume}
 {deps_volume}
+{source_volume}
 
 # Environment
 Environment=PROJECT_NAME={project}
 Environment=SUBSYSTEM_PARALLELISM={parallelism}
+{project_url_env}
+{project_commit_env}
 {container_env_quadlet}
 
 [Service]
@@ -235,7 +291,9 @@ CPUQuota={CPUS * 100}%
     log.info("  Quadlet %s installed", qfile.name)
 
 
-def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> None:
+def ensure_container(spec: ProjectSpec) -> None:
+    project = spec.name
+    parallelism = spec.parallelism
     name = container_name(project)
     findings_host = FINDINGS_DIR / project
     log_host = LOG_DIR / project
@@ -290,6 +348,14 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
     if not deps_file.exists():
         log.warning("deps/%s not found — container will have no project-specific deps", project)
 
+    # Local path to the repo — bind-mount read-only into the container
+    local_repo = None
+    if spec.url and not spec.url.startswith(("http://", "https://", "git://", "ssh://")):
+        local_repo = Path(spec.url).resolve()
+        if not local_repo.is_dir():
+            log.error("PROJECT_URL=%s is not a directory — skipping %s", spec.url, name)
+            return
+
     cmd = [
         "podman", "run", "-d",
         "--name", name,
@@ -309,9 +375,13 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
         *(["-v", f"{SKILLS_DIR}:/app/skills:ro,z"] if SKILLS_DIR.exists() else []),
         # ── Project dependencies ────────────────────────────────────────
         *(["-v", f"{deps_file}:/app/deps.list:ro,z"] if deps_file.exists() else []),
+        # ── Local repository (read-only) ─────────────────────────
+        *(["-v", f"{local_repo}:/app/source-repo:ro,z"] if local_repo else []),
         # ── Env ────────────────────────────────────────────────────────
         "-e", f"PROJECT_NAME={project}",
         "-e", f"SUBSYSTEM_PARALLELISM={parallelism}",
+        *(["-e", f"PROJECT_URL={'/app/source-repo' if local_repo else spec.url}"] if spec.url else []),
+        *(["-e", f"PROJECT_COMMIT={spec.commit}"] if spec.commit else []),
         *[arg for k, v in CONTAINER_ENV.items() for arg in ("-e", f"{k}={v}")],
         IMAGE,
     ]
@@ -322,7 +392,7 @@ def ensure_container(project: str, parallelism: int = DEFAULT_PARALLELISM) -> No
     log.info("  ✓ %-20s  created & started", name)
 
     # Quadlet: autostart after reboot via a systemd user service
-    _install_quadlet(name, project, parallelism)
+    _install_quadlet(name, spec)
 
 
 # ─── Findings monitoring ──────────────────────────────────────────────────────
@@ -516,11 +586,11 @@ def main() -> None:
             if not projects:
                 log.warning("No active projects in list file")
             else:
-                names = [name for name, _ in projects]
+                names = [s.name for s in projects]
                 log.info("Active projects: %s",
-                         ", ".join(f"{n}×{p}" for n, p in projects))
-                for name, parallelism in projects:
-                    ensure_container(name, parallelism)
+                         ", ".join(f"{s.name}×{s.parallelism}" for s in projects))
+                for spec in projects:
+                    ensure_container(spec)
                 report_findings(names)
                 report_session_health(names)
                 sync_db(names)
