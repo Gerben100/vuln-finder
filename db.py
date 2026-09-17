@@ -672,16 +672,21 @@ def sync_candidates(db: sqlite3.Connection, project: str,
 
         finding_id = _candidate_finding_id(project, subsystem)
 
+        # Dedup: a candidate and a confirmed finding often have different subsystem
+        # (mapper vs finding_id), but file_path matches. We check both.
+        cand_subsystem = _candidate_subsystem(project, subsystem)
+        cand_file_path = info.get("file_path")
+        dedup_clauses = ["(project=? AND subsystem=? AND status='confirmed')"]
+        dedup_params: list = [project, cand_subsystem]
+        if cand_file_path:
+            dedup_clauses.append(
+                "(project=? AND file_path=? AND status='confirmed')")
+            dedup_params += [project, cand_file_path]
         cur = db.execute(
-            """SELECT id, status FROM findings
-               WHERE project=? AND subsystem=?
-               AND status='confirmed'""",
-            (project, _candidate_subsystem(project, subsystem)),
+            f"SELECT id FROM findings WHERE {' OR '.join(dedup_clauses)}",
+            dedup_params,
         )
         if cur.fetchone():
-            # The candidate matured into a confirmed finding. Previously here was just
-            # `continue`, and the *-CAND line, inserted BEFORE confirmation, hung
-            # forever — one finding was duplicated in the DB and the report.
             db.execute(
                 "DELETE FROM findings WHERE project=? AND finding_id=? AND status='rejected'",
                 (project, finding_id),
