@@ -5,13 +5,14 @@ Runs Claude Code sessions of 8 hours each, then kills and restarts them.
 """
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PROJECT = os.environ.get("PROJECT_NAME", "unknown")
@@ -356,7 +357,7 @@ def _session_tailer(log_file: "IO", stop_event: threading.Event,
     ctx_out.update(ctx_tokens)
 
 
-def _classify_cause(text: str) -> str:
+def _classify_cause(text: str, rc: int | None = None) -> str:
     """From the stderr/stdout text, determines the likely cause of an instant exit."""
     low = text.lower()
     causes = []
@@ -366,6 +367,10 @@ def _classify_cause(text: str) -> str:
         causes.append("AUTH")
     if any(m in low for m in MODEL_MARKERS):
         causes.append("MODEL")
+    if not causes and rc is not None and rc < 0:
+        sig = -rc
+        sig_names = {6: "SIGABRT", 9: "SIGKILL", 11: "SIGSEGV", 15: "SIGTERM"}
+        causes.append(sig_names.get(sig, f"SIG{sig}"))
     return ",".join(causes) if causes else "UNKNOWN"
 
 
@@ -380,6 +385,24 @@ def _first_marker_line(text: str) -> str:
         if line.strip():
             return line.strip()[:300]
     return ""
+
+
+def _parse_quota_reset_secs(text: str) -> int | None:
+    """Parses 'resets 11:30pm (UTC)' from stderr and returns the seconds until that moment."""
+    m = re.search(r'resets?\s+(\d{1,2}):(\d{2})\s*(am|pm)\s*\(UTC\)', text, re.IGNORECASE)
+    if not m:
+        return None
+    h, mn, ampm = int(m.group(1)), int(m.group(2)), m.group(3).lower()
+    if ampm == "pm" and h != 12:
+        h += 12
+    elif ampm == "am" and h == 12:
+        h = 0
+    now = datetime.now(timezone.utc)
+    reset = now.replace(hour=h, minute=mn, second=0, microsecond=0)
+    if reset <= now:
+        reset += timedelta(days=1)
+    delta = (reset - now).total_seconds()
+    return int(delta) if 60 < delta < 43200 else None
 
 
 def _append_health(line: str) -> None:
@@ -439,26 +462,15 @@ def _attach_session_to_findings(session_start: float, readable_log: Path) -> int
 
 
 def _cleanup_orphans(session_start: float) -> None:
-    """Kills orphaned session processes (compilers, fuzzers, etc.),
-    that outlived the main claude process and may exhaust the PID limit."""
+    """Kills all processes in the container except itself and init.
+    After the claude process finishes, its descendants (compilers, fuzzers,
+    sub-agents) may remain with an arbitrary ppid — we kill them all."""
     my_pid = os.getpid()
     try:
         entries = [int(p.name) for p in Path("/proc").iterdir() if p.name.isdigit()]
     except OSError:
         return
-    to_kill = []
-    for pid in entries:
-        if pid <= 1 or pid == my_pid:
-            continue
-        try:
-            ppid = int(Path(f"/proc/{pid}/status").read_text()
-                       .split("PPid:")[1].split()[0])
-        except (OSError, IndexError, ValueError):
-            continue
-        # A child of instance.py (ppid == my_pid) or an orphan (ppid == 1, adopted by init)
-        if ppid not in (my_pid, 1):
-            continue
-        to_kill.append(pid)
+    to_kill = [pid for pid in entries if pid > 1 and pid != my_pid]
     if not to_kill:
         return
     for pid in to_kill:
@@ -610,9 +622,9 @@ def run_session(session_num: int) -> dict:
     if ended == "timeout":
         outcome, cause = "TIMEOUT", "-"        # ran the full limit — normal
     elif duration < MIN_HEALTHY_SECS:
-        outcome, cause = "SHORT_FAIL", _classify_cause(combined)  # exited within seconds
+        outcome, cause = "SHORT_FAIL", _classify_cause(combined, rc)
     elif rc not in (0, None):
-        outcome, cause = "ERROR", _classify_cause(combined)
+        outcome, cause = "ERROR", _classify_cause(combined, rc)
     else:
         outcome, cause = "OK", "-"
 
@@ -717,7 +729,20 @@ def _fuzz_loop() -> None:
         # Backoff after a series of short failures: don't hammer the shared quota every 60s
         # and not spawn thousands of identical empties (as in the previous run — 13k+).
         pause = RESTART_PAUSE
-        if consecutive_fail >= BACKOFF_AFTER:
+        if "QUOTA" in info["cause"]:
+            reset_secs = _parse_quota_reset_secs(info["marker_line"])
+            if reset_secs:
+                pause = reset_secs + 60
+                print(f"[!] QUOTA: sleeping {pause}s until quota reset "
+                      f"({info['marker_line']})", flush=True)
+                consecutive_fail = 0
+            elif consecutive_fail >= BACKOFF_AFTER:
+                pause = min(BACKOFF_MAX_SECS,
+                            RESTART_PAUSE * 2 ** (consecutive_fail - BACKOFF_AFTER + 1))
+                print(f"[!] {consecutive_fail} short failures in a row "
+                      f"(cause={info['cause']}) → backoff pause {pause}s | "
+                      f"stderr: {info['stderr_path']}", flush=True)
+        elif consecutive_fail >= BACKOFF_AFTER:
             pause = min(BACKOFF_MAX_SECS,
                         RESTART_PAUSE * 2 ** (consecutive_fail - BACKOFF_AFTER + 1))
             print(f"[!] {consecutive_fail} short failures in a row "
