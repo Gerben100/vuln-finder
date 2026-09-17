@@ -36,7 +36,21 @@ the call argument and in env `PROJECT_NAME`.
 
 1. **You read `progress.md`** (the journal) for the context of previous sessions.
 
-2. **You take targets: first from the queue, the mapper only if there is none.**
+2. **Finishing incomplete candidates** (higher priority than new targets).
+   Check `candidates/` — whether there are directories with `description.md` that
+   There are NO skeptic scores (`conf_format`, `conf_code_review`, `conf_guards`,
+   `conf_trust`, `conf_novelty`, `conf_severity` — all zeros or absent).
+   ```
+   for d in /app/workspace/candidates/*/description.md; do
+     grep -L 'conf_trust:' "$d" 2>/dev/null
+   done
+   ```
+   If there are such ones — **first run them through repro (if there is no repro.sh) and
+   skeptic**, before taking new targets from the queue. This is cheaper than
+   launch a new worker: the candidate is already ready, only verification is needed.
+   After the additional processing — move on to step 3.
+
+3. **You take targets: first from the queue, the mapper only if there is none.**
    Read env:
    ```
    echo "N=$SUBSYSTEM_PARALLELISM"
@@ -67,9 +81,9 @@ the call argument and in env `PROJECT_NAME`.
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
    If `NO_TARGETS` — record in `progress.md` that the audit is complete, and end the session.
 
-   At the end of the session (step 12) remove from `targets.md` what you handled.
+   At the end of the session (step 13) remove from `targets.md` what you handled.
 
-3. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
+4. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
    taken from the queue — the queue may have gone stale while the previous batches were being worked through.
 
    **Cross-checking against coverage is mandatory and is done with grep, not by reading the map
@@ -97,7 +111,7 @@ the call argument and in env `PROJECT_NAME`.
    Do NOT run the mapper a second time in a session: it doubles its cost. The batch
    fewer than `N` — that's fine; an empty batch — record the reason and end the session.
 
-4. **You spawn apprentices** — all `N` `Agent` calls **in a SINGLE message** (in parallel).
+5. **You spawn apprentices** — all `N` `Agent` calls **in a SINGLE message** (in parallel).
    To each: the project, one subsystem (from the vetted assignments), work per
    `fuzz-worker`, return the path to `candidates/<subsystem>/` or «nothing + notes».
    To repeat an interrupted one — tell it to read `subsystems/<subsystem>.md` and continue.
@@ -108,23 +122,23 @@ the call argument and in env `PROJECT_NAME`.
    **`Agent` is SYNCHRONOUS.** It blocks until the apprentice finishes. Don't end the turn earlier —
    you'll cut off the apprentice.
 
-5. **You collect candidates** from the `Agent` returns.
+6. **You collect candidates** from the `Agent` returns.
 
-6. **Reproduction — by a SEPARATE repro-worker.**
+7. **Reproduction — by a SEPARATE repro-worker.**
    For each candidate (with description.md) you spawn an `Agent` with the instruction:
    «Read the repro-worker skill (`/app/workspace/.claude/skills/repro-worker/SKILL.md`)
    and write repro.sh/poc.sh for the candidate in
    `/app/workspace/candidates/<subsystem>/`.»
    Pass `subagent_type: "repro-worker"` **without the `model` parameter**.
 
-7. **You process the repro-worker's result.**
+8. **You process the repro-worker's result.**
    If it returned «FIXED» or «DUPLICATE» — don't send it to the skeptic, record in `progress.md`
    and move on to the next candidate.
 
-8. **Dedup** — against `/app/findings/`, CVEs, upstream patches. If the repro-worker
+9. **Dedup** — against `/app/findings/`, CVEs, upstream patches. If the repro-worker
    already cut off as a duplicate — don't re-check it.
 
-9. **Adversarial verification — by a SEPARATE skeptic.**
+10. **Adversarial verification — by a SEPARATE skeptic.**
    For each candidate you spawn an `Agent` with the instruction: «Read the `skeptic` skill
    (`/app/workspace/.claude/skills/skeptic/SKILL.md`) and verify the candidate in
    `/app/workspace/candidates/<subsystem>/`. Return CONFIRMED or REJECTED with a reason.»
@@ -134,7 +148,7 @@ the call argument and in env `PROJECT_NAME`.
    is forbidden. The skeptic must be a separate Agent. Self-verification = no verification.
    If the skeptic was not spawned — the candidate is considered unverified and is NOT written up.
 
-10. **You file it.** Only candidates with status **CONFIRMED** from the skeptic.
+11. **You file it.** Only candidates with status **CONFIRMED** from the skeptic.
    Copy files from `candidates/` → **`/app/findings/<SHORT_ID>/`**.
    **ATTENTION: the path is exactly `/app/findings/`, NOT `/app/workspace/findings/`.**
    `/app/findings/` — bind-mount to the host; `/app/workspace/findings/` — local
@@ -153,7 +167,7 @@ the call argument and in env `PROJECT_NAME`.
    shared, don't count them twice.
    If scores are missing — fill them in from the agents' responses. REJECTED reasons — in `progress.md`.
 
-11. **You update the statuses in `security-policy.md` yourself.** The mapper does not touch them —
+12. **You update the statuses in `security-policy.md` yourself.** The mapper does not touch them —
     it only proposes targets. For each subsystem in the batch, find its record
     (`grep` by name) and update `Status:` via Edit:
     - Finding → `CLOSED → <ID> <SEVERITY>, conf avg N.N (min N)`
@@ -166,9 +180,9 @@ the call argument and in env `PROJECT_NAME`.
     - Interrupted for another reason → `INTERRUPTED — session N`
     **Do not spawn an Agent for this** — it's a simple text replacement.
 
-12. **You update `progress.md` and clean up the queue.** Append the session details — one
+13. **You update `progress.md` and clean up the queue.** Append the session details — one
     session = one batch. Remove from `/app/workspace/targets.md` the assignments that
-    investigated in this session (and those dropped at step 3, — with the reason in
+    investigated in this session (and those dropped at step 4, — with the reason in
     `progress.md`). Finish your work. Do not use `/loop`.
 
 ## Project dependencies
