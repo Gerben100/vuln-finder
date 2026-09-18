@@ -19,6 +19,29 @@ if [ -s "$DEPS" ]; then
 
     apt-get clean
     rm -rf /var/lib/apt/lists && mkdir -p /var/lib/apt/lists/partial
+
+    # rpm --noscripts may pull in pam-config, which will register pam_tcb.so
+    # into system-auth-local-only, but without scripts pam_tcb itself won't be installed.
+    # Without working PAM, sudo breaks and the agent can't install dependencies.
+    if [ -f /etc/pam.d/system-auth-local-only ] && \
+       grep -q pam_tcb /etc/pam.d/system-auth-local-only 2>/dev/null && \
+       [ ! -f /usr/lib64/security/pam_tcb.so ]; then
+        cat > /etc/pam.d/system-auth-local-only <<'PAM'
+#%PAM-1.0
+auth		required	pam_permit.so
+account		required	pam_permit.so
+password	required	pam_deny.so
+session		required	pam_permit.so
+PAM
+        echo "[entrypoint] Fixed PAM: pam_tcb missing, replaced with pam_permit."
+    fi
+    if [ -f /etc/pam.d/system-auth-common ] && \
+       grep -q pam_mktemp /etc/pam.d/system-auth-common 2>/dev/null && \
+       [ ! -f /usr/lib64/security/pam_mktemp.so ]; then
+        sed -i '/pam_mktemp/d' /etc/pam.d/system-auth-common
+        echo "[entrypoint] Fixed PAM: removed missing pam_mktemp."
+    fi
+
     echo "[entrypoint] Deps installed."
 fi
 
