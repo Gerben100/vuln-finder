@@ -84,6 +84,8 @@ MODEL_MARKERS = (
 FINDINGS_DIR = Path("/app/findings")
 LOGS_DIR = Path("/app/logs")
 WORKSPACE_DIR = Path("/app/workspace")
+CREDS_SRC = Path("/app/claude-auth/.credentials.json")
+CREDS_DST = WORKSPACE_DIR / ".claude" / ".credentials.json"
 # Machine-readable log of each session's outcome (outcome/dur/rc/cause) — from it
 # the orchestrator and a human instantly see "the container only spawns short failures".
 HEALTH_LOG = LOGS_DIR / "session_health.log"
@@ -723,6 +725,13 @@ def _fuzz_loop() -> None:
 
         if info["outcome"] in ("SHORT_FAIL", "ERROR"):
             consecutive_fail += 1
+            if "AUTH" in info["cause"] and CREDS_SRC.exists():
+                try:
+                    shutil.copy2(CREDS_SRC, CREDS_DST)
+                    os.chmod(CREDS_DST, 0o644)
+                    print("[*] AUTH fail → credentials refreshed from bind-mount", flush=True)
+                except OSError as e:
+                    print(f"[!] AUTH fail → credential refresh failed: {e}", flush=True)
         else:
             consecutive_fail = 0
 
