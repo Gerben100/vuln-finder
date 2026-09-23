@@ -568,10 +568,11 @@ def sync_sessions(db: sqlite3.Connection, project: str,
 # ─── Sync audits ──────────────────────────────────────────────────────────
 
 _AUDIT_CONF_RE = re.compile(
-    r"^conf_(audit|fuzzing)\s*:\s*(\d+)", re.MULTILINE
+    r"conf_(audit|fuzzing)\s*[=:]?\s*(\d+)", re.MULTILINE
 )
 _AUDIT_DONE_RE = re.compile(
-    r"(?:COMPLETED|CLOSED|CLOSED|DONE|INTERRUPTED)", re.IGNORECASE
+    r"(?<![_a-zA-Z])(?:COMPLETED|CLOSED|CLOSED|DONE|INTERRUPTED)(?![_a-zA-Z])",
+    re.IGNORECASE,
 )
 
 _SECPOL_SECTION_RE = re.compile(
@@ -608,8 +609,7 @@ def _normalize_subsystem(name: str) -> str:
 def _secpol_is_closed(subsystem: str, secpol: dict[str, bool]) -> bool:
     """Checks whether the subsystem is closed according to security-policy.md.
 
-    Exact match, substring match, and token match (all significant tokens of the file name
-    are contained in the security-policy key).
+    Exact match → substring match → token match → long-token match.
     """
     norm = _normalize_subsystem(subsystem)
     if norm in secpol:
@@ -617,11 +617,21 @@ def _secpol_is_closed(subsystem: str, secpol: dict[str, bool]) -> bool:
     for key, closed in secpol.items():
         if closed and (norm in key or key in norm):
             return True
-    tokens = set(re.split(r"[-.]", norm)) - {"", "system"}
+    tokens = set(re.split(r"[-.]", norm)) - {"", "system", "systemd"}
     if len(tokens) >= 2:
         for key, closed in secpol.items():
-            if closed and tokens.issubset(set(re.split(r"[-+.]", key))):
-                return True
+            if closed:
+                key_tokens = set(re.split(r"[-+.—]", key)) - {"", "—"}
+                if tokens.issubset(key_tokens):
+                    return True
+                merged = {a + b for a in key_tokens for b in key_tokens if a != b}
+                if tokens - key_tokens and (tokens - key_tokens).issubset(merged):
+                    return True
+    for t in tokens:
+        if len(t) >= 5:
+            for key, closed in secpol.items():
+                if closed and t in key:
+                    return True
     return False
 
 
@@ -647,9 +657,9 @@ def sync_audits(db: sqlite3.Connection, project: str,
             elif m.group(1) == "fuzzing":
                 conf_fuzzing = int(m.group(2))
 
-        if _AUDIT_DONE_RE.search(text):
+        if _secpol_is_closed(subsystem, secpol_status):
             status = "closed"
-        elif _secpol_is_closed(subsystem, secpol_status):
+        elif conf_audit >= 9:
             status = "closed"
         else:
             status = "in_progress"
@@ -878,12 +888,26 @@ def reaudit_queue(db: sqlite3.Connection, project: str) -> list[dict]:
     return queue
 
 
+def _reaudit_audits(db: sqlite3.Connection, project: str) -> list[dict]:
+    rows = db.execute(
+        """SELECT subsystem, conf_audit, conf_fuzzing
+           FROM audits
+           WHERE project=? AND status='in_progress'
+                 AND conf_audit > 0 AND conf_audit < 9""",
+        (project,),
+    ).fetchall()
+    return [{"subsystem": r["subsystem"],
+             "conf_audit": r["conf_audit"],
+             "conf_fuzzing": r["conf_fuzzing"]} for r in rows]
+
+
 def write_reaudit_queue(db: sqlite3.Connection, project: str,
                         workspace_dir: Path) -> int:
-    items = reaudit_queue(db, project)
+    finding_items = reaudit_queue(db, project)
+    audit_items = _reaudit_audits(db, project)
     queue_file = workspace_dir / "reaudit-queue.md"
 
-    if not items:
+    if not finding_items and not audit_items:
         try:
             if queue_file.exists():
                 queue_file.unlink()
@@ -894,21 +918,41 @@ def write_reaudit_queue(db: sqlite3.Connection, project: str,
     lines = [
         "# Reaudit queue",
         "",
-        "The orchestrator found low-confidence findings.",
-        "Reopen the subsystems and raise the scores of the weak stages.",
-        "",
-        "| Finding | Subsystem | Severity | avg | Weak stages |",
-        "|---------|-----------|----------|-----|-------------|",
     ]
-    for item in items:
-        weak_str = ", ".join(
-            f"{name}={val}" for name, val in item["weak_stages"]
-        ) if item["weak_stages"] else f"avg={item['conf_avg']:.1f}"
-        lines.append(
-            f"| {item['finding_id']} | {item['subsystem']} "
-            f"| {item['severity'] or '-'} | {item['conf_avg']:.1f} "
-            f"| {weak_str} |"
-        )
+
+    if audit_items:
+        lines += [
+            "## Subsystems (conf_audit < 9)",
+            "",
+            "Raise conf_audit to 9 — reopen the subsystem and reaudit.",
+            "",
+            "| Subsystem | conf_audit | conf_fuzzing |",
+            "|-----------|-----------|-------------|",
+        ]
+        for item in audit_items:
+            lines.append(
+                f"| {item['subsystem']} "
+                f"| {item['conf_audit']} "
+                f"| {item['conf_fuzzing']} |"
+            )
+        lines.append("")
+
+    if finding_items:
+        lines += [
+            "## Low-confidence findings",
+            "",
+            "| Finding | Subsystem | Severity | avg | Weak stages |",
+            "|---------|-----------|----------|-----|-------------|",
+        ]
+        for item in finding_items:
+            weak_str = ", ".join(
+                f"{name}={val}" for name, val in item["weak_stages"]
+            ) if item["weak_stages"] else f"avg={item['conf_avg']:.1f}"
+            lines.append(
+                f"| {item['finding_id']} | {item['subsystem']} "
+                f"| {item['severity'] or '-'} | {item['conf_avg']:.1f} "
+                f"| {weak_str} |"
+            )
 
     content = "\n".join(lines) + "\n"
     try:
@@ -916,4 +960,4 @@ def write_reaudit_queue(db: sqlite3.Connection, project: str,
     except PermissionError:
         queue_file.unlink(missing_ok=True)
         queue_file.write_text(content)
-    return len(items)
+    return len(finding_items) + len(audit_items)

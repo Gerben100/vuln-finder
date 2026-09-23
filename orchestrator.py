@@ -41,6 +41,7 @@ CONTAINER_ENV = {
     "CONTEXT_WINDOW":          os.environ.get("CONTEXT_WINDOW", "1000000"),
     "SESSION_HOURS":           os.environ.get("SESSION_HOURS", "8"),
     "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", "30"),
+    "REAUDIT_HOURS":           os.environ.get("REAUDIT_HOURS", "1"),
     "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),
     "MAPPER_QUEUE_DEPTH":      os.environ.get("MAPPER_QUEUE_DEPTH", "3"),
     "BG_WAIT_CEILING_MS":      os.environ.get("BG_WAIT_CEILING_MS", ""),
