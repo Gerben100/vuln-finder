@@ -11,6 +11,7 @@ Five tables:
 The orchestrator is the only writer, syncs from findings/ every cycle.
 Agents write the file structure into findings/, the orchestrator pulls it into the DB.
 """
+import json
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -645,6 +646,16 @@ def sync_audits(db: sqlite3.Connection, project: str,
 
     secpol_status = _parse_security_policy(workspace_dir) if workspace_dir else {}
 
+    reaudit_exhausted: set[str] = set()
+    if workspace_dir:
+        tracking = workspace_dir / ".reaudit_tracking.json"
+        if tracking.exists():
+            try:
+                reaudit_exhausted = set(
+                    json.loads(tracking.read_text()).get("exhausted", []))
+            except (OSError, json.JSONDecodeError):
+                pass
+
     for md_file in sorted(subsystems_dir.glob("*.md")):
         subsystem = md_file.stem
         text = md_file.read_text(errors="replace")[:_MAX_DESC_SIZE]
@@ -660,6 +671,8 @@ def sync_audits(db: sqlite3.Connection, project: str,
         if _secpol_is_closed(subsystem, secpol_status):
             status = "closed"
         elif conf_audit >= 9:
+            status = "closed"
+        elif subsystem in reaudit_exhausted:
             status = "closed"
         else:
             status = "in_progress"

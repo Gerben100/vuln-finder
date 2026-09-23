@@ -692,7 +692,7 @@ def _sigterm_handler(signum, frame):
 
 
 _RESEARCH_START_FILE = LOGS_DIR / ".research_started"
-_REAUDIT_SPENT_FILE = LOGS_DIR / ".reaudit_spent"
+_REAUDIT_TRACKING = WORKSPACE_DIR / PROJECT / ".reaudit_tracking.json"
 
 
 def _research_start() -> float:
@@ -710,31 +710,42 @@ def _research_start() -> float:
         return now
 
 
-def _reaudit_spent() -> float:
-    """Total real reaudit time (seconds), persisted across restarts."""
-    try:
-        return float(_REAUDIT_SPENT_FILE.read_text().strip())
-    except (OSError, ValueError):
-        return 0.0
+def _snapshot_subsystem_mtimes() -> dict[str, float]:
+    subs_dir = WORKSPACE_DIR / PROJECT / "subsystems"
+    if not subs_dir.exists():
+        return {}
+    result = {}
+    for f in subs_dir.glob("*.md"):
+        try:
+            result[f.stem] = f.stat().st_mtime
+        except OSError:
+            pass
+    return result
 
 
-def _reaudit_add(secs: float) -> float:
-    """Adds secs to the reaudit counter, returns the new total."""
-    total = _reaudit_spent() + secs
+def _track_reaudit(changed: list[str], duration: float) -> None:
+    """Tracking of real reaudit time per-subsystem."""
+    if not changed or REAUDIT_SECS <= 0:
+        return
     try:
-        _REAUDIT_SPENT_FILE.write_text(f"{total:.0f}\n")
+        data = json.loads(_REAUDIT_TRACKING.read_text())
+    except (OSError, json.JSONDecodeError):
+        data = {}
+    spent = data.get("spent", {})
+    exhausted = set(data.get("exhausted", []))
+    per_sub = duration / len(changed)
+    for sub in changed:
+        spent[sub] = spent.get(sub, 0) + per_sub
+        if spent[sub] >= REAUDIT_SECS and sub not in exhausted:
+            exhausted.add(sub)
+            print(f"[*] Reaudit {sub}: budget {REAUDIT_HOURS} h exhausted "
+                  f"({spent[sub]/3600:.2f} h)", flush=True)
+    data["spent"] = spent
+    data["exhausted"] = sorted(exhausted)
+    try:
+        _REAUDIT_TRACKING.write_text(json.dumps(data, indent=2) + "\n")
     except OSError:
         pass
-    return total
-
-
-def _has_reaudit_work() -> bool:
-    """Whether there is a reaudit-queue.md with content."""
-    q = WORKSPACE_DIR / PROJECT / "reaudit-queue.md"
-    try:
-        return q.stat().st_size > 50
-    except OSError:
-        return False
 
 
 def _fuzz_loop() -> None:
@@ -744,50 +755,25 @@ def _fuzz_loop() -> None:
     session = 1
     consecutive_fail = 0
     start = _research_start() if RESEARCH_SECS > 0 else 0.0
-    reaudit_mode = False
     while not STOP.is_set():
-        if RESEARCH_SECS > 0 and not reaudit_mode and time.time() - start >= RESEARCH_SECS:
-            if REAUDIT_SECS > 0 and _has_reaudit_work():
-                spent = _reaudit_spent()
-                if spent < REAUDIT_SECS:
-                    reaudit_mode = True
-                    print(f"[*] Main research {RESEARCH_HOURS} h exhausted — "
-                          f"switching to reaudit mode "
-                          f"(budget {REAUDIT_HOURS} h, spent {spent/3600:.2f} h)",
-                          flush=True)
-                else:
-                    print(f"[*] Reaudit budget {REAUDIT_HOURS} h exhausted — "
-                          f"stopping campaign {PROJECT}.", flush=True)
-                    try:
-                        (LOGS_DIR / ".research_done").write_text(
-                            f"{RESEARCH_HOURS}+{REAUDIT_HOURS}\n")
-                    except OSError:
-                        pass
-                    break
-            else:
-                print(f"[*] Total research time {RESEARCH_HOURS} h exhausted — "
-                      f"stopping campaign {PROJECT}.", flush=True)
-                try:
-                    (LOGS_DIR / ".research_done").write_text(f"{RESEARCH_HOURS}\n")
-                except OSError:
-                    pass
-                break
-        if reaudit_mode and _reaudit_spent() >= REAUDIT_SECS:
-            print(f"[*] Reaudit budget {REAUDIT_HOURS} h exhausted — "
+        if RESEARCH_SECS > 0 and time.time() - start >= RESEARCH_SECS:
+            print(f"[*] Total research time {RESEARCH_HOURS} h exhausted — "
                   f"stopping campaign {PROJECT}.", flush=True)
             try:
-                (LOGS_DIR / ".research_done").write_text(
-                    f"{RESEARCH_HOURS}+{REAUDIT_HOURS}\n")
+                (LOGS_DIR / ".research_done").write_text(f"{RESEARCH_HOURS}\n")
             except OSError:
                 pass
             break
+        before_mtimes = _snapshot_subsystem_mtimes()
         info = run_session(session)
         session += 1
 
-        if reaudit_mode and info["outcome"] in ("TIMEOUT", "OK"):
-            total = _reaudit_add(info["duration"])
-            print(f"[*] Reaudit: +{info['duration']:.0f}s, "
-                  f"total {total/3600:.2f}/{REAUDIT_HOURS} h", flush=True)
+        if info["outcome"] in ("TIMEOUT", "OK"):
+            after_mtimes = _snapshot_subsystem_mtimes()
+            changed = [name for name in after_mtimes
+                       if after_mtimes[name] > before_mtimes.get(name, 0)]
+            if changed:
+                _track_reaudit(changed, info["duration"])
 
         if info["outcome"] in ("SHORT_FAIL", "ERROR"):
             consecutive_fail += 1
