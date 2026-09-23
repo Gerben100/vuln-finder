@@ -550,7 +550,8 @@ def sync_db(projects: list[str]) -> None:
                 db, p, findings_dir=FINDINGS_DIR / p,
                 log_dir=LOG_DIR / p,
                 candidates_dir=cand_dir if cand_dir.exists() else None,
-                subsystems_dir=subs_dir if subs_dir.exists() else None)
+                subsystems_dir=subs_dir if subs_dir.exists() else None,
+                workspace_dir=WORKSPACE_DIR / p)
             if stats["new_findings"]:
                 log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
             if stats.get("new_candidates"):

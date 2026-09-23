@@ -571,16 +571,69 @@ _AUDIT_CONF_RE = re.compile(
     r"^conf_(audit|fuzzing)\s*:\s*(\d+)", re.MULTILINE
 )
 _AUDIT_DONE_RE = re.compile(
-    r"(?:COMPLETED|CLOSED|CLOSED|DONE)", re.IGNORECASE
+    r"(?:COMPLETED|CLOSED|CLOSED|DONE|INTERRUPTED)", re.IGNORECASE
+)
+
+_SECPOL_SECTION_RE = re.compile(
+    r"###\s+\d+\.\s+(.+?)(?:\s+\[.+?\])?\s*\n(.*?)(?=\n###|\Z)",
+    re.DOTALL,
 )
 
 
+def _parse_security_policy(workspace_dir: Path) -> dict[str, bool]:
+    """Parses security-policy.md and returns {normalized_name: is_closed}.
+
+    For each section a list of normalization variants is stored, so the fuzzy match
+    worked with different naming styles for subsystem files.
+    """
+    secpol = workspace_dir / "security-policy.md"
+    if not secpol.exists():
+        return {}
+    text = secpol.read_text(errors="replace")[:_MAX_DESC_SIZE * 2]
+    result: dict[str, bool] = {}
+    for m in _SECPOL_SECTION_RE.finditer(text):
+        raw_name = m.group(1).strip()
+        body = m.group(2)
+        closed = bool(_AUDIT_DONE_RE.search(body))
+        norm = re.sub(r"\s*\(.*?\)", "", raw_name).strip()
+        norm = norm.replace("/", "-").replace(" ", "-").lower()
+        result[norm] = closed
+    return result
+
+
+def _normalize_subsystem(name: str) -> str:
+    return name.lower().replace(" ", "-")
+
+
+def _secpol_is_closed(subsystem: str, secpol: dict[str, bool]) -> bool:
+    """Checks whether the subsystem is closed according to security-policy.md.
+
+    Exact match, substring match, and token match (all significant tokens of the file name
+    are contained in the security-policy key).
+    """
+    norm = _normalize_subsystem(subsystem)
+    if norm in secpol:
+        return secpol[norm]
+    for key, closed in secpol.items():
+        if closed and (norm in key or key in norm):
+            return True
+    tokens = set(re.split(r"[-.]", norm)) - {"", "system"}
+    if len(tokens) >= 2:
+        for key, closed in secpol.items():
+            if closed and tokens.issubset(set(re.split(r"[-+.]", key))):
+                return True
+    return False
+
+
 def sync_audits(db: sqlite3.Connection, project: str,
-                subsystems_dir: Path) -> int:
+                subsystems_dir: Path,
+                workspace_dir: Path | None = None) -> int:
     if not subsystems_dir.exists():
         return 0
     added = 0
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+
+    secpol_status = _parse_security_policy(workspace_dir) if workspace_dir else {}
 
     for md_file in sorted(subsystems_dir.glob("*.md")):
         subsystem = md_file.stem
@@ -594,7 +647,12 @@ def sync_audits(db: sqlite3.Connection, project: str,
             elif m.group(1) == "fuzzing":
                 conf_fuzzing = int(m.group(2))
 
-        status = "closed" if _AUDIT_DONE_RE.search(text) else "in_progress"
+        if _AUDIT_DONE_RE.search(text):
+            status = "closed"
+        elif _secpol_is_closed(subsystem, secpol_status):
+            status = "closed"
+        else:
+            status = "in_progress"
 
         cur = db.execute(
             "SELECT 1 FROM audits WHERE project=? AND subsystem=?",
@@ -758,7 +816,8 @@ def sync_candidates(db: sqlite3.Connection, project: str,
 def sync_project(db: sqlite3.Connection, project: str,
                  findings_dir: Path, log_dir: Path | None = None,
                  candidates_dir: Path | None = None,
-                 subsystems_dir: Path | None = None) -> dict:
+                 subsystems_dir: Path | None = None,
+                 workspace_dir: Path | None = None) -> dict:
     nf = sync_findings(db, project, findings_dir)
     nc = 0
     if candidates_dir:
@@ -768,7 +827,8 @@ def sync_project(db: sqlite3.Connection, project: str,
         ns = sync_sessions(db, project, log_dir)
     na = 0
     if subsystems_dir:
-        na = sync_audits(db, project, subsystems_dir)
+        na = sync_audits(db, project, subsystems_dir,
+                         workspace_dir=workspace_dir)
     return {"new_findings": nf, "new_candidates": nc, "new_sessions": ns,
             "new_audits": na}
 
