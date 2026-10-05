@@ -82,6 +82,7 @@ class ProjectSpec:
     parallelism: int = DEFAULT_PARALLELISM
     url: str = ""
     commit: str = ""
+    hours: str = ""
 
 
 def parse_active_projects() -> list[ProjectSpec]:
@@ -136,6 +137,8 @@ def parse_active_projects() -> list[ProjectSpec]:
                     spec.url = v
                 elif k == "commit":
                     spec.commit = v
+                elif k == "hours":
+                    spec.hours = v
 
             projects.append(spec)
     return projects
@@ -229,8 +232,9 @@ def _install_quadlet(name: str, spec: ProjectSpec) -> None:
         if local_repo else "# no local source repo"
     )
 
+    project_env = {**CONTAINER_ENV, **({"RESEARCH_HOURS": spec.hours} if spec.hours else {})}
     container_env_quadlet = "\n".join(
-        f"Environment={k}={v}" for k, v in CONTAINER_ENV.items()
+        f"Environment={k}={v}" for k, v in project_env.items()
     )
     # Project URL/commit
     project_url_env = (
@@ -358,7 +362,7 @@ def ensure_container(spec: ProjectSpec) -> None:
             return
 
     cmd = [
-        "podman", "run", "-d",
+        "podman", "run", "-d", "--init",
         "--name", name,
         "--network", "host",
         "--dns=127.0.0.53",
@@ -383,7 +387,9 @@ def ensure_container(spec: ProjectSpec) -> None:
         "-e", f"SUBSYSTEM_PARALLELISM={parallelism}",
         *(["-e", f"PROJECT_URL={'/app/source-repo' if local_repo else spec.url}"] if spec.url else []),
         *(["-e", f"PROJECT_COMMIT={spec.commit}"] if spec.commit else []),
-        *[arg for k, v in CONTAINER_ENV.items() for arg in ("-e", f"{k}={v}")],
+        *[arg for k, v in (
+            {**CONTAINER_ENV, **({"RESEARCH_HOURS": spec.hours} if spec.hours else {})}
+        ).items() for arg in ("-e", f"{k}={v}")],
         IMAGE,
     ]
     r = subprocess.run(cmd, capture_output=True, text=True)

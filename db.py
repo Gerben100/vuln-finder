@@ -905,7 +905,7 @@ def _reaudit_audits(db: sqlite3.Connection, project: str) -> list[dict]:
     rows = db.execute(
         """SELECT subsystem, conf_audit, conf_fuzzing
            FROM audits
-           WHERE project=? AND status='in_progress'
+           WHERE project=? AND status IN ('in_progress', 'closed')
                  AND conf_audit > 0 AND conf_audit < 9""",
         (project,),
     ).fetchall()
