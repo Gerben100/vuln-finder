@@ -168,6 +168,7 @@ def _migrate(db: sqlite3.Connection) -> None:
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_sess ON sessions(project, session_id)")
 
 
+
 def open_db(db_path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(str(db_path), timeout=5)
     db.execute("PRAGMA journal_mode=WAL")
@@ -400,6 +401,7 @@ def _status_from_severity(sev: str | None) -> str:
     return "confirmed" if sev else "pending"
 
 
+
 def sync_findings(db: sqlite3.Connection, project: str,
                   findings_dir: Path) -> int:
     if not findings_dir.exists():
@@ -500,14 +502,24 @@ def sync_findings(db: sqlite3.Connection, project: str,
 # ─── Sync sessions ──────────────────────────────────────────────────────────
 
 def sync_sessions(db: sqlite3.Connection, project: str,
-                  log_dir: Path) -> int:
+                  log_dir: Path, since_mtime: float = 0) -> tuple[int, float]:
     if not log_dir.exists():
-        return 0
+        return 0, since_mtime
     added = 0
+    max_mtime = since_mtime
 
     for log_file in sorted(log_dir.glob("*_session*.log")):
         if log_file.name.endswith((".stdout.log", ".stderr.log")):
             continue
+
+        try:
+            file_mtime = log_file.stat().st_mtime
+        except OSError:
+            continue
+        if file_mtime <= since_mtime:
+            continue
+        if file_mtime > max_mtime:
+            max_mtime = file_mtime
 
         session_id = log_file.stem
 
@@ -563,7 +575,7 @@ def sync_sessions(db: sqlite3.Connection, project: str,
             added += 1
 
     db.commit()
-    return added
+    return added, max_mtime
 
 
 # ─── Sync audits ──────────────────────────────────────────────────────────
@@ -840,20 +852,23 @@ def sync_project(db: sqlite3.Connection, project: str,
                  findings_dir: Path, log_dir: Path | None = None,
                  candidates_dir: Path | None = None,
                  subsystems_dir: Path | None = None,
-                 workspace_dir: Path | None = None) -> dict:
+                 workspace_dir: Path | None = None,
+                 since_session_mtime: float = 0) -> dict:
     nf = sync_findings(db, project, findings_dir)
     nc = 0
     if candidates_dir:
         nc = sync_candidates(db, project, candidates_dir, log_dir=log_dir)
     ns = 0
+    max_session_mtime = since_session_mtime
     if log_dir:
-        ns = sync_sessions(db, project, log_dir)
+        ns, max_session_mtime = sync_sessions(db, project, log_dir,
+                                              since_mtime=since_session_mtime)
     na = 0
     if subsystems_dir:
         na = sync_audits(db, project, subsystems_dir,
                          workspace_dir=workspace_dir)
     return {"new_findings": nf, "new_candidates": nc, "new_sessions": ns,
-            "new_audits": na}
+            "new_audits": na, "max_session_mtime": max_session_mtime}
 
 
 # ─── Reaudit queue ──────────────────────────────────────────────────────────
@@ -921,10 +936,7 @@ def write_reaudit_queue(db: sqlite3.Connection, project: str,
     queue_file = workspace_dir / "reaudit-queue.md"
 
     if not finding_items and not audit_items:
-        try:
-            if queue_file.exists():
-                queue_file.unlink()
-        except PermissionError:
+        if queue_file.exists():
             queue_file.unlink(missing_ok=True)
         return 0
 
@@ -968,9 +980,7 @@ def write_reaudit_queue(db: sqlite3.Connection, project: str,
             )
 
     content = "\n".join(lines) + "\n"
-    try:
-        queue_file.write_text(content)
-    except PermissionError:
-        queue_file.unlink(missing_ok=True)
-        queue_file.write_text(content)
+    tmp = queue_file.with_suffix(".tmp")
+    tmp.write_text(content)
+    tmp.replace(queue_file)
     return len(finding_items) + len(audit_items)

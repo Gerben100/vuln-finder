@@ -31,7 +31,9 @@ CONTAINER_PREFIX = "cfuzz"
 MEMORY_GB = int(os.environ.get("MEMORY_GB", "20"))  # container memory limit, GB
 CPUS = int(os.environ.get("CPUS", "10"))            # container CPU limit, cores
 TMPFS_SIZE_MB = int(os.environ.get("TMPFS_SIZE_MB", "2560")) # tmpfs on /tmp, MB
+ENABLE_QUADLET = os.environ.get("ENABLE_QUADLET", "auto")
 _SAFE_PROJECT_RE = _re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]*$')
+_last_session_mtime: dict[str, float] = {}
 
 # Container-side knobs: identical for all containers, passed through into each
 # (podman -e and Quadlet Environment=), where instance.py reads them. To add a new
@@ -198,12 +200,30 @@ def build_image() -> None:
     )
 
 
+def _quadlet_available() -> bool:
+    if ENABLE_QUADLET in ("no", ""):
+        return False
+    if ENABLE_QUADLET == "yes":
+        return True
+    run_dir = Path(f"/run/user/{os.getuid()}")
+    if not run_dir.exists():
+        return False
+    r = subprocess.run(
+        ["systemctl", "--user", "is-system-running"],
+        capture_output=True, text=True,
+    )
+    return r.returncode == 0 or "running" in r.stdout or "degraded" in r.stdout
+
+
 def _install_quadlet(name: str, spec: ProjectSpec) -> None:
     """
     Creates a Podman Quadlet .container file in ~/.config/containers/systemd/.
     Containers are started manually (no WantedBy) and do not restart automatically.
     All data (workspace, findings, logs) is stored in folders on the host.
     """
+    if not _quadlet_available():
+        log.debug("Quadlet skipped (ENABLE_QUADLET=%s)", ENABLE_QUADLET)
+        return
     project = spec.name
     parallelism = spec.parallelism
     QUADLET_DIR.mkdir(parents=True, exist_ok=True)
@@ -473,10 +493,10 @@ def generate_report() -> None:
     report_script = BASE_DIR / "generate_report.py"
     if not report_script.exists():
         return
-    r = subprocess.run(
-        ["python3", str(report_script)],
-        capture_output=True, text=True, cwd=str(BASE_DIR),
-    )
+    cmd = ["python3", str(report_script)]
+    if DB_PATH.exists():
+        cmd += ["--db", str(DB_PATH)]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(BASE_DIR))
     if r.returncode == 0:
         log.info("HTML report regenerated → report.html")
     else:
@@ -543,37 +563,41 @@ def _tag_findings(project: str) -> None:
 
 # ─── DB sync ─────────────────────────────────────────────────────────────────
 def sync_db(projects: list[str]) -> None:
+    db = research_db.open_db(DB_PATH)
     try:
-        db = research_db.open_db(DB_PATH)
         for p in projects:
-            sync_candidates_from_container(p)
-            ws_copied = sync_workspace_findings(p)
-            _tag_findings(p)
-            if ws_copied:
-                log.info("  Synced %d findings from workspace/%s/findings/", ws_copied, p)
-            cand_dir = REJECTED_DIR / p
-            subs_dir = WORKSPACE_DIR / p / "subsystems"
-            stats = research_db.sync_project(
-                db, p, findings_dir=FINDINGS_DIR / p,
-                log_dir=LOG_DIR / p,
-                candidates_dir=cand_dir if cand_dir.exists() else None,
-                subsystems_dir=subs_dir if subs_dir.exists() else None,
-                workspace_dir=WORKSPACE_DIR / p)
-            if stats["new_findings"]:
-                log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
-            if stats.get("new_candidates"):
-                log.info("  DB %-20s  +%d candidates (rejected)", p, stats["new_candidates"])
-            if stats.get("new_sessions"):
-                log.info("  DB %-20s  +%d sessions", p, stats["new_sessions"])
-            if stats.get("new_audits"):
-                log.info("  DB %-20s  +%d audits", p, stats["new_audits"])
-            n = research_db.write_reaudit_queue(
-                db, p, workspace_dir=WORKSPACE_DIR / p)
-            if n:
-                log.info("  DB %-20s  reaudit queue: %d findings", p, n)
+            try:
+                sync_candidates_from_container(p)
+                ws_copied = sync_workspace_findings(p)
+                _tag_findings(p)
+                if ws_copied:
+                    log.info("  Synced %d findings from workspace/%s/findings/", ws_copied, p)
+                cand_dir = REJECTED_DIR / p
+                subs_dir = WORKSPACE_DIR / p / "subsystems"
+                stats = research_db.sync_project(
+                    db, p, findings_dir=FINDINGS_DIR / p,
+                    log_dir=LOG_DIR / p,
+                    candidates_dir=cand_dir if cand_dir.exists() else None,
+                    subsystems_dir=subs_dir if subs_dir.exists() else None,
+                    workspace_dir=WORKSPACE_DIR / p,
+                    since_session_mtime=_last_session_mtime.get(p, 0))
+                _last_session_mtime[p] = stats["max_session_mtime"]
+                if stats["new_findings"]:
+                    log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
+                if stats.get("new_candidates"):
+                    log.info("  DB %-20s  +%d candidates (rejected)", p, stats["new_candidates"])
+                if stats.get("new_sessions"):
+                    log.info("  DB %-20s  +%d sessions", p, stats["new_sessions"])
+                if stats.get("new_audits"):
+                    log.info("  DB %-20s  +%d audits", p, stats["new_audits"])
+                n = research_db.write_reaudit_queue(
+                    db, p, workspace_dir=WORKSPACE_DIR / p)
+                if n:
+                    log.info("  DB %-20s  reaudit queue: %d findings", p, n)
+            except Exception:
+                log.warning("DB sync error for project %s", p, exc_info=True)
+    finally:
         db.close()
-    except Exception as exc:
-        log.warning("DB sync error: %s", exc)
 
 
 # ─── Main loop ────────────────────────────────────────────────────────────────
