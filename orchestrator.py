@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import alerts
 import db as research_db
 from severity import parse_severity
 
@@ -355,6 +356,7 @@ def ensure_container(spec: ProjectSpec) -> None:
         r = subprocess.run(["podman", "start", name], capture_output=True, text=True)
         if r.returncode != 0:
             log.error("podman start %s failed:\n%s", name, r.stderr.strip())
+            alerts.send("container_fail", project, r.stderr.strip()[:200])
         return
 
     if stale:
@@ -415,6 +417,7 @@ def ensure_container(spec: ProjectSpec) -> None:
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         log.error("podman run %s failed:\n%s", name, r.stderr.strip())
+        alerts.send("container_fail", project, r.stderr.strip()[:200])
         raise RuntimeError(f"Failed to create container {name}")
     log.info("  ✓ %-20s  created & started", name)
 
@@ -486,6 +489,8 @@ def report_session_health(projects: list[str]) -> None:
         if all_fail:
             log.warning("     %-18s  ALL last %d sessions failed; see %s",
                         "", len(tail), hlog)
+            alerts.send("all_sessions_fail", p,
+                        f"Last {len(tail)} sessions failed. {cause}")
     log.info("─────────────────────────────────────────────────────────")
 
 
@@ -584,6 +589,15 @@ def sync_db(projects: list[str]) -> None:
                 _last_session_mtime[p] = stats["max_session_mtime"]
                 if stats["new_findings"]:
                     log.info("  DB %-20s  +%d findings", p, stats["new_findings"])
+                    high_rows = db.execute(
+                        "SELECT finding_id, severity FROM findings "
+                        "WHERE project=? AND severity IN ('CRITICAL','HIGH') "
+                        "ORDER BY id DESC LIMIT ?",
+                        (p, stats["new_findings"]),
+                    ).fetchall()
+                    for row in high_rows:
+                        alerts.send("new_finding_high", p,
+                                    f"{row['finding_id']} ({row['severity']})")
                 if stats.get("new_candidates"):
                     log.info("  DB %-20s  +%d candidates (rejected)", p, stats["new_candidates"])
                 if stats.get("new_sessions"):
