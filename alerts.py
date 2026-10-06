@@ -2,7 +2,7 @@
 Webhook alerting (stdlib only, no pip dependencies).
 
 Events:
-  new_finding_high  — new HIGH/CRITICAL finding confirmed
+  new_finding_high  — new MAJOR/HIGH/CRITICAL finding confirmed
   all_sessions_fail — all recent sessions for a project failed
   research_done     — project exhausted RESEARCH_HOURS budget
   container_fail    — container failed to start or crashed
