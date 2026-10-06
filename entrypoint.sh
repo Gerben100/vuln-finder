@@ -117,7 +117,7 @@ fi
 if [ -n "${PROJECT_COMMIT:-}" ] && [ -d "$REPO_DIR/.git" ]; then
     echo "[entrypoint] Checkout $PROJECT_COMMIT ..."
     git -C "$REPO_DIR" checkout "$PROJECT_COMMIT" 2>/dev/null || \
-    git -C "$REPO_DIR" fetch origin && git -C "$REPO_DIR" checkout "$PROJECT_COMMIT" || {
+    { git -C "$REPO_DIR" fetch origin && git -C "$REPO_DIR" checkout "$PROJECT_COMMIT"; } || {
         echo "[entrypoint] ERROR: checkout $PROJECT_COMMIT failed" >&2
     }
 fi
