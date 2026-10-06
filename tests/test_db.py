@@ -395,7 +395,8 @@ class TestSessionReproMetrics:
             "| repro | 4242 | 4% |\n"
             "[session ended: natural rc=0 at 2026-01-01T00:05:00]\n"
         )
-        assert research_db.sync_sessions(db, "systemd", log_dir) == 1
+        added, _ = research_db.sync_sessions(db, "systemd", log_dir)
+        assert added == 1
         row = db.execute("SELECT ctx_repro_tokens, ctx_repro_pct FROM sessions").fetchone()
         assert (row["ctx_repro_tokens"], row["ctx_repro_pct"]) == (4242, 4)
         db.close()
@@ -417,8 +418,8 @@ class TestMigrationToV11:
         db = research_db.open_db(p)
         cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
         assert {"ctx_repro_pct", "ctx_repro_tokens"} <= cols
-        assert db.execute(
-            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"] == "12"
+        assert int(db.execute(
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"]) >= 11
         db.close()
 
 
@@ -445,8 +446,8 @@ class TestMigrationToV12:
         assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
         audits_cols = {r[1] for r in db.execute("PRAGMA table_info(audits)")}
         assert {"conf_audit", "conf_fuzzing", "subsystem", "status"} <= audits_cols
-        assert db.execute(
-            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"] == "12"
+        assert int(db.execute(
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()["value"]) >= 12
         db.close()
 
 
@@ -455,7 +456,7 @@ class TestSyncAudits:
         subs = tmp_path / "subsystems"
         subs.mkdir()
         (subs / "journald.md").write_text(
-            "## Status — COMPLETED\nconf_audit: 8\nconf_fuzzing: 6\n"
+            "## Status — COMPLETED\nconf_audit: 9\nconf_fuzzing: 6\n"
         )
         (subs / "resolved.md").write_text(
             "## Status\nconf_audit: 7\nconf_fuzzing: 5\n"
@@ -465,11 +466,204 @@ class TestSyncAudits:
         assert n == 2
         rows = db.execute("SELECT * FROM audits ORDER BY subsystem").fetchall()
         assert rows[0]["subsystem"] == "journald"
-        assert rows[0]["conf_audit"] == 8
+        assert rows[0]["conf_audit"] == 9
         assert rows[0]["status"] == "closed"
         assert rows[1]["subsystem"] == "resolved"
         assert rows[1]["conf_audit"] == 7
         assert rows[1]["status"] == "in_progress"
         n2 = research_db.sync_audits(db, "test", subs)
         assert n2 == 0
+        db.close()
+
+
+class TestAtomicWriteReauditQueue:
+    def _insert_finding(self, db, fid, conf_avg, **stages):
+        defaults = {col: 0 for col in research_db.CONF_COLUMNS}
+        defaults.update(stages)
+        db.execute(
+            """INSERT INTO findings
+               (project, finding_id, subsystem, conf_avg, status,
+                conf_audit, conf_fuzzing, conf_format, conf_code_review,
+                conf_guards, conf_trust, conf_repro, conf_evidence,
+                conf_novelty, conf_severity)
+               VALUES('proj',?,?,?,'confirmed',?,?,?,?,?,?,?,?,?,?)""",
+            (fid, fid, conf_avg,
+             defaults["conf_audit"], defaults["conf_fuzzing"],
+             defaults["conf_format"], defaults["conf_code_review"],
+             defaults["conf_guards"], defaults["conf_trust"],
+             defaults["conf_repro"], defaults["conf_evidence"],
+             defaults["conf_novelty"], defaults["conf_severity"]),
+        )
+        db.commit()
+
+    def test_no_tmp_file_remnant(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+        ws = tmp_path / "workspace"
+        ws.mkdir()
+        self._insert_finding(db, "q-001", 3.0, conf_audit=3)
+        research_db.write_reaudit_queue(db, "proj", ws)
+        assert (ws / "reaudit-queue.md").exists()
+        assert not (ws / "reaudit-queue.tmp").exists()
+        db.close()
+
+    def test_atomic_overwrite(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+        ws = tmp_path / "workspace"
+        ws.mkdir()
+        self._insert_finding(db, "q-001", 3.0, conf_audit=3)
+        research_db.write_reaudit_queue(db, "proj", ws)
+        content1 = (ws / "reaudit-queue.md").read_text()
+
+        self._insert_finding(db, "q-002", 2.0, conf_audit=2)
+        research_db.write_reaudit_queue(db, "proj", ws)
+        content2 = (ws / "reaudit-queue.md").read_text()
+        assert "q-002" in content2
+        assert content1 != content2
+        db.close()
+
+
+class TestIncrementalSyncSessions:
+    def test_skips_old_files(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        log_file = log_dir / "2026-01-01_00-00-00_session001.log"
+        log_file.write_text(
+            "=== Claude-Fuzz session 1 ===\n"
+            "started : 2026-01-01T00:00:00\n"
+            "| lead | 1000 | 1% |\n"
+            "[session ended: natural rc=0 at 2026-01-01T00:05:00]\n"
+        )
+        added, mtime1 = research_db.sync_sessions(db, "proj", log_dir, since_mtime=0)
+        assert added == 1
+        assert mtime1 > 0
+
+        added2, mtime2 = research_db.sync_sessions(db, "proj", log_dir, since_mtime=mtime1)
+        assert added2 == 0
+        assert mtime2 == mtime1
+        db.close()
+
+    def test_picks_up_new_files(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+
+        f1 = log_dir / "2026-01-01_00-00-00_session001.log"
+        f1.write_text(
+            "=== Claude-Fuzz session 1 ===\n"
+            "started : 2026-01-01T00:00:00\n"
+            "[session ended: natural rc=0 at 2026-01-01T00:05:00]\n"
+        )
+        _, mtime1 = research_db.sync_sessions(db, "proj", log_dir, since_mtime=0)
+
+        import time
+        time.sleep(0.05)
+        f2 = log_dir / "2026-01-02_00-00-00_session002.log"
+        f2.write_text(
+            "=== Claude-Fuzz session 2 ===\n"
+            "started : 2026-01-02T00:00:00\n"
+            "[session ended: natural rc=0 at 2026-01-02T00:05:00]\n"
+        )
+        added2, mtime2 = research_db.sync_sessions(db, "proj", log_dir, since_mtime=mtime1)
+        assert added2 == 1
+        assert mtime2 > mtime1
+        db.close()
+
+    def test_returns_tuple(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+        result = research_db.sync_sessions(db, "proj", tmp_path / "nope")
+        assert isinstance(result, tuple)
+        assert len(result) == 2
+        db.close()
+
+
+class TestCrossProjectDedup:
+    def test_duplicate_detected(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+
+        findings_a = tmp_path / "findings_a"
+        d = findings_a / "VULN-001"
+        d.mkdir(parents=True)
+        (d / "description.md").write_text(
+            "Severity: HIGH\n\n# VULN-001: overflow\n\n"
+        )
+        (d / "code_location.txt").write_text("src/parser.c:42\n")
+        research_db.sync_findings(db, "projectA", findings_a)
+
+        findings_b = tmp_path / "findings_b"
+        d2 = findings_b / "BUG-001"
+        d2.mkdir(parents=True)
+        (d2 / "description.md").write_text(
+            "Severity: HIGH\n\n# BUG-001: overflow\n\n"
+        )
+        (d2 / "code_location.txt").write_text("src/parser.c:42\n")
+        research_db.sync_findings(db, "projectB", findings_b)
+
+        row = db.execute(
+            "SELECT duplicate_of FROM findings WHERE project='projectB' AND finding_id='BUG-001'"
+        ).fetchone()
+        assert row["duplicate_of"] == "projectA/VULN-001"
+        db.close()
+
+    def test_no_false_positive(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+
+        findings_a = tmp_path / "findings_a"
+        d = findings_a / "VULN-001"
+        d.mkdir(parents=True)
+        (d / "description.md").write_text("Severity: HIGH\n")
+        (d / "code_location.txt").write_text("src/parser.c:42\n")
+        research_db.sync_findings(db, "projectA", findings_a)
+
+        findings_b = tmp_path / "findings_b"
+        d2 = findings_b / "BUG-001"
+        d2.mkdir(parents=True)
+        (d2 / "description.md").write_text("Severity: HIGH\n")
+        (d2 / "code_location.txt").write_text("src/other.c:10\n")
+        research_db.sync_findings(db, "projectB", findings_b)
+
+        row = db.execute(
+            "SELECT duplicate_of FROM findings WHERE project='projectB'"
+        ).fetchone()
+        assert row["duplicate_of"] is None
+        db.close()
+
+    def test_same_project_not_flagged(self, tmp_path):
+        db = research_db.open_db(tmp_path / "test.db")
+        findings = tmp_path / "findings"
+        for fid in ("VULN-001", "VULN-002"):
+            d = findings / fid
+            d.mkdir(parents=True)
+            (d / "description.md").write_text("Severity: HIGH\n")
+            (d / "code_location.txt").write_text("src/parser.c:42\n")
+        research_db.sync_findings(db, "sameproj", findings)
+
+        rows = db.execute(
+            "SELECT duplicate_of FROM findings WHERE project='sameproj'"
+        ).fetchall()
+        assert all(r["duplicate_of"] is None for r in rows)
+        db.close()
+
+
+class TestMigrationToV13:
+    def test_v12_db_gains_duplicate_of(self, tmp_path):
+        import sqlite3
+        p = tmp_path / "old.db"
+        con = sqlite3.connect(str(p))
+        con.executescript(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);"
+            "CREATE TABLE findings (id INTEGER PRIMARY KEY, project TEXT, finding_id TEXT);"
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY, project TEXT, session_id TEXT);"
+            "CREATE TABLE audits (id INTEGER PRIMARY KEY, project TEXT, subsystem TEXT);"
+            "INSERT INTO meta VALUES('schema_version','12');"
+        )
+        con.commit()
+        con.close()
+
+        db = research_db.open_db(p)
+        cols = {r[1] for r in db.execute("PRAGMA table_info(findings)")}
+        assert "duplicate_of" in cols
+        assert db.execute(
+            "SELECT value FROM meta WHERE key='schema_version'"
+        ).fetchone()["value"] == "13"
         db.close()
