@@ -19,7 +19,7 @@ from pathlib import Path
 
 from severity import parse_severity
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 _MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
 SCHEMA = """\
@@ -167,6 +167,12 @@ def _migrate(db: sqlite3.Connection) -> None:
             db.execute("ALTER TABLE _sessions_tmp RENAME TO sessions")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_sess ON sessions(project, session_id)")
 
+    if old < 13:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(findings)")}
+        if "duplicate_of" not in cols:
+            db.execute(
+                "ALTER TABLE findings ADD COLUMN duplicate_of TEXT"
+            )
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -401,6 +407,23 @@ def _status_from_severity(sev: str | None) -> str:
     return "confirmed" if sev else "pending"
 
 
+def _check_cross_project_duplicate(db: sqlite3.Connection, project: str,
+                                    finding_id: str, file_path: str | None) -> None:
+    if not file_path:
+        return
+    row = db.execute(
+        """SELECT project || '/' || finding_id AS ref
+           FROM findings
+           WHERE file_path=? AND project!=? AND status='confirmed'
+           LIMIT 1""",
+        (file_path, project),
+    ).fetchone()
+    if row:
+        db.execute(
+            "UPDATE findings SET duplicate_of=? WHERE project=? AND finding_id=?",
+            (row["ref"], project, finding_id),
+        )
+
 
 def sync_findings(db: sqlite3.Connection, project: str,
                   findings_dir: Path) -> int:
@@ -480,6 +503,9 @@ def sync_findings(db: sqlite3.Connection, project: str,
                  conf_avg, _status_from_severity(sev), found_at, now),
             )
             added += 1
+
+        _check_cross_project_duplicate(db, project, finding_id,
+                                       info.get("file_path"))
 
         # We take the same status as the finding (confirmed/pending/info), not
         # the constant 'finding': this table's dict otherwise diverges from both
