@@ -53,6 +53,17 @@ hand out exactly as many tasks as were requested.
    Method: `grep`/`find` by the project language's patterns (socket, listen, accept,
    parse, decode, deserialize, @RequestMapping, $_GET, createServer etc.).
 
+   For each subsystem found, additionally check:
+
+   - **Configuration:** `grep -r '<subsystem_name>\|<feature_flag>' configure.ac
+     meson.build meson_options.txt CMakeLists.txt`. Determine: enabled by
+     by default (default), disableable (opt-out: `--without-X`), enableable
+     (opt-in: `--with-X`, `--enable-X`).
+
+   - **Code activity:** `git log --oneline -5 -- <subsystem directory>`.
+     Record the date of the last commit. If all the subsystem's files have not changed
+     > 2 years — mark «abandoned code» in the risks.
+
    ### Source 3. The project's CVE history
 
    Study the project's recent CVEs to build a **history-based threat model**:
@@ -79,11 +90,26 @@ hand out exactly as many tasks as were requested.
    entry points, the CVE history gives priorities and blind spots. Each entry point
    write it in as an entry (format — below).
 
-   **Entry priority:**
-   - HIGHEST — repeat-offender subsystem (≥ 2 CVEs) or network input without authentication
-   - HIGH — privilege boundary or a bug class from the CVE history
-   - MEDIUM — parser/format without CVE history but with untrusted input
-   - LOW — trusted actor or minimal attack surface
+   **Entry priority (descending):**
+
+   Each entry gets a priority based on FOUR factors:
+
+   | Factor | Highest/High | Medium | Low |
+   |--------|----------------|---------|--------|
+   | **Threat** | Pre-auth network / repeat-offender ≥2 CVE | Auth network / privilege boundary | Local / admin-only |
+   | **Configuration** | Default build + default config | Opt-out (enabled, but can be disabled) | Opt-in (--with-feature, non-standard backend) |
+   | **Code activity** | Commits < 6 mo | Commits 6–24 mo | Last commit > 2 years |
+   | **User base** | Core component (all installations) | Widely used module | Niche / experimental |
+
+   Rules:
+   - HIGHEST: threat = Highest AND configuration ≠ Low AND activity ≠ Low
+   - HIGH: two factors at Highest/High, the rest not Low
+   - MEDIUM: mixed factors OR one Low
+   - LOW: two or more factors = Low
+
+   Exceptions:
+   - Repeat-offender subsystem (≥ 2 CVEs) → no lower than HIGH regardless of the rest
+   - Code with no commits for > 3 years AND opt-in → LOW regardless of threat
 
 3. You select **exactly `N`** subsystems (no more!) by **priority (top to bottom, first non-empty):**
 
@@ -135,6 +161,8 @@ down, and the order is the only thing by which you influence what gets audited f
 #### <N>. <Name> [PRIORITY: HIGHEST/HIGH/MEDIUM/LOW]
 - **Input:** protocol, format, socket
 - **Actor:** network / local / admin
+- **Configuration:** default / opt-in (<flag>) / opt-out (<flag>)
+- **Last commit:** <date> (<hash>)
 - **Code:** key files
 - **Risks:** OOB, overflow, injection, DoS
 - **CVE:** CVE-YYYY-NNNNN, ... (if present in history; otherwise "none")

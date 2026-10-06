@@ -34,3 +34,10 @@ This is an instruction for repro-worker to write repro.sh/poc.sh.>
 conf_audit:    <1-10>
 conf_fuzzing:  <1-10>
 ```
+
+## Deployability (filled in by the skeptic)
+- **Last commit:** <date, hash>
+- **Configuration:** default / opt-in (<flag>) / opt-out (<flag>)
+- **Production crash:** yes (SIGSEGV) / no (ASAN only) / not checked
+- **Real impact:** <description>
+conf_deployability: N  — deployment footprint / cost to the maintainer

@@ -85,7 +85,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 
 ## Confidence System
 
-10 stages scored 1–10: `fuzz-worker` sets `conf_audit`/`conf_fuzzing`, `repro-worker` sets `conf_repro`/`conf_evidence`, `skeptic` sets the remaining six and re-scores repro/evidence (format: `conf_repro: 5→8`) — repro and evidence are shared, so the total is 10 distinct stages, not 12. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical). Any *essential* stage ≤ 2 → REJECTED regardless of average; `conf_format` is not essential — the skeptic fixes formatting itself.
+11 stages scored 1–10: `fuzz-worker` sets `conf_audit`/`conf_fuzzing`, `repro-worker` sets `conf_repro`/`conf_evidence`, `skeptic` sets the remaining seven (including `conf_deployability`) and re-scores repro/evidence (format: `conf_repro: 5→8`) — repro and evidence are shared, so the total is 11 distinct stages, not 13. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical), `conf_deployability` weight 1.3. Any *essential* stage ≤ 2 → REJECTED regardless of average; `conf_format` and `conf_deployability` are not essential — format is fixed by the skeptic, deployability determines `report: true/false` (whether to send to maintainers).
 
 ## Session Health
 
@@ -101,7 +101,7 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 | `workspace/<project>/security-policy.md` | Attack surface map |
 | `workspace/<project>/reaudit-queue.md` | Low-confidence findings for re-audit |
 | `workspace/<project>/targets.md` | Mapper's target queue, consumed over several sessions |
-| `research.db` | SQLite (schema v12, WAL mode) |
+| `research.db` | SQLite (schema v15, WAL mode) |
 | `report.html` | Generated HTML dashboard |
 
 ## Testing

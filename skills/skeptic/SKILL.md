@@ -46,6 +46,15 @@ fill in the missing fields) and set conf_format based on the corrected file.
 Regenerate `asan.log`/`evidence.log` if it is from a different run — run
 `repro.sh`/`poc.sh` and save the output. REJECTED — only when the bug is not real.
 
+If `report-draft.txt` exists — check it against [shared/report-format.md](../shared/report-format.md):
+- Length ≤ 30 lines (excluding PoC)?
+- Is there an inline PoC or a one-liner?
+- No AI markers (check grep for "I've identified", "Upon analysis",
+  "It's worth noting", "comprehensive", "vulnerability in")?
+- Is there a git blame / commit that introduced the bug?
+- Is there a concrete fix (diff or file:line + replacement)?
+Did not pass → rewrite it yourself or call repro-worker.
+
 ## Step 2. Check the source code YOURSELF — don't trust the description
 
 1. `git clone` the project repository, `checkout` to the commit from `code_location.txt`.
@@ -77,6 +86,47 @@ Read the project's `security-policy.md`. Check against the rules
 
 Violation → **conf_trust: 1–2** (specify the reason).
 The entry is beyond the trust boundary, the actor is untrusted → **conf_trust: 8–10**.
+
+## Step 4½. Deployability scoring (deployability)
+
+Before spending time on a repro — check that the finding is worth a report.
+
+1. **Code activity.** `git log --oneline -20 -- <file>` from `code_location.txt`.
+   - Last commit > 2 years → code abandoned, maintainers know.
+   - Last commit < 6 months → actively developed, interesting.
+   Record the date of the last commit.
+
+2. **Default configuration.** Is the vulnerable path enabled by default?
+   - Read `./configure --help`, `meson_options.txt`, `CMakeLists.txt`.
+   - Check whether the component is enabled in the distributions' default build
+     (Debian, Fedora, Ubuntu): `apt show <package>`, `rpm -qi`, changelog.
+   - Requires `--with-<feature>` or a non-standard backend → niche configuration.
+   Record: default/opt-in/opt-out.
+
+3. **Production crash.** Does it reproduce without ASAN (stock build)?
+   - If only ASAN-detectable (small OOB read, without a leak,
+     without a crash) → LOW severity ceiling, maintainers may ignore it.
+   - If a real SIGSEGV/SIGABRT in a production build → production DoS.
+   Record: crashes-production / asan-only / unknown.
+
+4. **Real impact.** What does the attacker gain?
+   - Process crash (DoS) → who is affected? (one client / the whole service)
+   - Info leak → does data leak to the client in the response? Or only to the log?
+   - Write → controlled? Offset? Size?
+
+The result — the `conf_deployability` field (1–10):
+
+| Score | Meaning |
+|------|----------|
+| 1–2 | Dead code, opt-in, ASAN-only, no leak — not worth a report |
+| 3–4 | Opt-in, but has users OR ASAN-only but a large read/write |
+| 5–6 | Default config, but no prod crash OR opt-in + prod crash |
+| 7–8 | Default config + prod crash OR pre-auth + DoS |
+| 9–10 | Default + pre-auth + crash of the main process OR info leak in the response |
+
+**Rule:** `conf_deployability ≤ 2` → **DO NOT REPORT**, but file as
+CONFIRMED + mark `report: false` in description.md. The finding stays in the database,
+but is not sent to maintainers.
 
 ## Step 5. Run repro/PoC from scratch
 
@@ -121,6 +171,15 @@ The entry is beyond the trust boundary, the actor is untrusted → **conf_trust:
    internal function, manual structures) → **conf_repro: 1–2**.
    Reproduces through the project's real binary → **conf_repro: 8–10**.
 
+## Step 5½. Check the production verification
+
+If the severity in description.md ≥ MEDIUM:
+- Is there a `production-crash.log` or a "Production verification" section?
+- Result = CRASHES-PRODUCTION? → severity confirmed.
+- Result = NO-CRASH-PRODUCTION without an info leak? → check that the severity
+  lowered to LOW. If not — lower it yourself and reset conf_severity to 3–4.
+- No section? → build the project without ASAN and check yourself. This is mandatory.
+
 ## Step 6. Check the ASAN/evidence log
 
 - `asan.log` / `evidence.log` — from **this exact** `repro.sh`/`poc.sh`?
@@ -148,27 +207,30 @@ The entry is beyond the trust boundary, the actor is untrusted → **conf_trust:
 
 ## Verdict
 
-In the verdict you **must** give scores for all 8 stages (1–10):
+In the verdict you **must** give scores for all 9 stages (1–10):
 
 ```
-conf_format:      N
-conf_code_review: N
-conf_guards:      N
-conf_trust:       N
-conf_repro:       N
-conf_evidence:    N
-conf_novelty:     N
-conf_severity:    N
+conf_format:        N
+conf_code_review:   N
+conf_guards:        N
+conf_trust:         N
+conf_deployability: N
+conf_repro:         N
+conf_evidence:      N
+conf_novelty:       N
+conf_severity:      N
 ```
 
 **Rule:** any **essential** stage ≤ 2 → **REJECTED** (state the stage and reason).
 Essential stages: code_review, guards, trust, repro, evidence, novelty, severity.
 `conf_format` — **NOT essential**: you fix formatting errors yourself (see step 1).
+`conf_deployability` — **NOT blocking** for CONFIRMED/REJECTED, but it determines
+`report: true/false` in description.md. ≤ 2 → `report: false` (do not send to maintainers).
 All essential stages ≥ 3 → **CONFIRMED**.
 
 When in doubt — lower the score. Better to miss a real finding than to let a false one through.
 
 Stage weights (for the weighted average):
-format 0.5, code_review 1.2, guards 1.5, trust 1.5, repro 1.5,
-evidence 1.0, novelty 1.0, severity 0.8.
+format 0.5, code_review 1.2, guards 1.5, trust 1.5, deployability 1.3,
+repro 1.5, evidence 1.0, novelty 1.0, severity 0.8.
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from severity import parse_severity
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 15
 _MAX_DESC_SIZE = 1 << 20  # 1 MiB — protection against DoS via a giant description.md
 
 SCHEMA = """\
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS findings (
     conf_trust       INTEGER DEFAULT 0,
     conf_repro       INTEGER DEFAULT 0,
     conf_evidence    INTEGER DEFAULT 0,
+    conf_deployability INTEGER DEFAULT 0,
     conf_novelty     INTEGER DEFAULT 0,
     conf_severity    INTEGER DEFAULT 0,
 
@@ -98,6 +99,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     exit_code        INTEGER,
     duration_sec     INTEGER DEFAULT 0,
 
+    input_tokens     INTEGER DEFAULT 0,
+    output_tokens    INTEGER DEFAULT 0,
+    cache_read_tokens  INTEGER DEFAULT 0,
+    cache_create_tokens INTEGER DEFAULT 0,
+
     UNIQUE(project, session_id)
 );
 
@@ -114,16 +120,17 @@ CREATE TABLE IF NOT EXISTS audits (
 """
 
 STAGE_WEIGHTS = {
-    "conf_audit":       1.0,
-    "conf_fuzzing":     1.0,
-    "conf_format":      0.5,
-    "conf_code_review": 1.2,
-    "conf_guards":      1.5,
-    "conf_trust":       1.5,
-    "conf_repro":       1.5,
-    "conf_evidence":    1.0,
-    "conf_novelty":     1.0,
-    "conf_severity":    0.8,
+    "conf_audit":         1.0,
+    "conf_fuzzing":       1.0,
+    "conf_format":        0.5,
+    "conf_code_review":   1.2,
+    "conf_guards":        1.5,
+    "conf_trust":         1.5,
+    "conf_deployability": 1.3,
+    "conf_repro":         1.5,
+    "conf_evidence":      1.0,
+    "conf_novelty":       1.0,
+    "conf_severity":      0.8,
 }
 
 CONF_COLUMNS = set(STAGE_WEIGHTS.keys())
@@ -172,6 +179,22 @@ def _migrate(db: sqlite3.Connection) -> None:
         if "duplicate_of" not in cols:
             db.execute(
                 "ALTER TABLE findings ADD COLUMN duplicate_of TEXT"
+            )
+
+    if old < 14:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(sessions)")}
+        for col in ("input_tokens", "output_tokens",
+                     "cache_read_tokens", "cache_create_tokens"):
+            if col not in cols:
+                db.execute(
+                    f"ALTER TABLE sessions ADD COLUMN {col} INTEGER DEFAULT 0"
+                )
+
+    if old < 15:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(findings)")}
+        if "conf_deployability" not in cols:
+            db.execute(
+                "ALTER TABLE findings ADD COLUMN conf_deployability INTEGER DEFAULT 0"
             )
 
 
@@ -279,6 +302,9 @@ _SESSION_END_RE = re.compile(
 _CTX_ROW_RE = re.compile(
     r"\|\s*(lead|worker\s*\d*|repro\s*\d*|mapper\s*\d*|skeptic\s*\d*)"
     r"\s*\|\s*(\d+)\s*\|\s*(\d+)%\s*\|")
+_TOKEN_ROW_RE = re.compile(
+    r"\|\s*(input_tokens|output_tokens|cache_read_tokens|cache_create_tokens)"
+    r"\s*\|\s*(\d+)\s*\|")
 
 
 def _parse_session_log(text: str) -> dict | None:
@@ -323,6 +349,9 @@ def _parse_session_log(text: str) -> dict | None:
         elif agent.startswith("repro"):
             info["ctx_repro_pct"] = max(info.get("ctx_repro_pct", 0), pct)
             info["ctx_repro_tokens"] = info.get("ctx_repro_tokens", 0) + tokens
+
+    for m in _TOKEN_ROW_RE.finditer(text):
+        info[m.group(1)] = int(m.group(2))
 
     return info
 
@@ -459,7 +488,7 @@ def sync_findings(db: sqlite3.Connection, project: str,
                     file_path=?,
                     conf_audit=?, conf_fuzzing=?,
                     conf_format=?, conf_code_review=?,
-                    conf_guards=?, conf_trust=?,
+                    conf_guards=?, conf_trust=?, conf_deployability=?,
                     conf_repro=?, conf_evidence=?,
                     conf_novelty=?, conf_severity=?,
                     conf_avg=?, status=?, updated_at=?
@@ -468,7 +497,7 @@ def sync_findings(db: sqlite3.Connection, project: str,
                  info.get("commit_hash"), info.get("file_path"),
                  conf["conf_audit"], conf["conf_fuzzing"],
                  conf["conf_format"], conf["conf_code_review"],
-                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_guards"], conf["conf_trust"], conf["conf_deployability"],
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
                  conf_avg, _status_from_severity(sev), now,
@@ -488,16 +517,17 @@ def sync_findings(db: sqlite3.Connection, project: str,
                    (project, finding_id, subsystem, file_path,
                     severity, bug_type, title, commit_hash,
                     conf_audit, conf_fuzzing, conf_format, conf_code_review,
-                    conf_guards, conf_trust, conf_repro, conf_evidence,
+                    conf_guards, conf_trust, conf_deployability,
+                    conf_repro, conf_evidence,
                     conf_novelty, conf_severity,
                     conf_avg, status, found_at, updated_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, finding_id, subsystem, info.get("file_path"),
                  sev, info.get("bug_type"), info.get("title"),
                  info.get("commit_hash"),
                  conf["conf_audit"], conf["conf_fuzzing"],
                  conf["conf_format"], conf["conf_code_review"],
-                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_guards"], conf["conf_trust"], conf["conf_deployability"],
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
                  conf_avg, _status_from_severity(sev), found_at, now),
@@ -560,6 +590,10 @@ def sync_sessions(db: sqlite3.Connection, project: str,
         if not info:
             continue
 
+        tok_vals = (
+            info.get("input_tokens", 0), info.get("output_tokens", 0),
+            info.get("cache_read_tokens", 0), info.get("cache_create_tokens", 0),
+        )
         if existing:
             db.execute(
                 """UPDATE sessions SET
@@ -568,7 +602,9 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_mapper_pct=?, ctx_mapper_tokens=?,
                     ctx_skeptic_pct=?, ctx_skeptic_tokens=?,
                     ctx_repro_pct=?, ctx_repro_tokens=?,
-                    exit_code=?, duration_sec=?
+                    exit_code=?, duration_sec=?,
+                    input_tokens=?, output_tokens=?,
+                    cache_read_tokens=?, cache_create_tokens=?
                   WHERE project=? AND session_id=?""",
                 (info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
@@ -577,6 +613,7 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                  info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
                  info.get("exit_code"),
                  info.get("duration_sec", 0),
+                 *tok_vals,
                  project, session_id),
             )
         else:
@@ -588,15 +625,18 @@ def sync_sessions(db: sqlite3.Connection, project: str,
                     ctx_mapper_pct, ctx_mapper_tokens,
                     ctx_skeptic_pct, ctx_skeptic_tokens,
                     ctx_repro_pct, ctx_repro_tokens,
-                    exit_code, duration_sec)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    exit_code, duration_sec,
+                    input_tokens, output_tokens,
+                    cache_read_tokens, cache_create_tokens)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, session_id,
                  info.get("ctx_lead_pct", 0), info.get("ctx_lead_tokens", 0),
                  info.get("ctx_worker_pct", 0), info.get("ctx_worker_tokens", 0),
                  info.get("ctx_mapper_pct", 0), info.get("ctx_mapper_tokens", 0),
                  info.get("ctx_skeptic_pct", 0), info.get("ctx_skeptic_tokens", 0),
                  info.get("ctx_repro_pct", 0), info.get("ctx_repro_tokens", 0),
-                 info.get("exit_code"), info.get("duration_sec", 0)),
+                 info.get("exit_code"), info.get("duration_sec", 0),
+                 *tok_vals),
             )
             added += 1
 
@@ -825,7 +865,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                     file_path=?, rejection_reason=?,
                     conf_audit=?, conf_fuzzing=?,
                     conf_format=?, conf_code_review=?,
-                    conf_guards=?, conf_trust=?,
+                    conf_guards=?, conf_trust=?, conf_deployability=?,
                     conf_repro=?, conf_evidence=?,
                     conf_novelty=?, conf_severity=?,
                     conf_avg=?, updated_at=?
@@ -834,7 +874,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                  info.get("commit_hash"), info.get("file_path"), reason,
                  conf["conf_audit"], conf["conf_fuzzing"],
                  conf["conf_format"], conf["conf_code_review"],
-                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_guards"], conf["conf_trust"], conf["conf_deployability"],
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
                  conf_avg, now,
@@ -854,16 +894,17 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                    (project, finding_id, subsystem, file_path,
                     severity, bug_type, title, commit_hash,
                     conf_audit, conf_fuzzing, conf_format, conf_code_review,
-                    conf_guards, conf_trust, conf_repro, conf_evidence,
+                    conf_guards, conf_trust, conf_deployability,
+                    conf_repro, conf_evidence,
                     conf_novelty, conf_severity,
                     conf_avg, status, rejection_reason, found_at, updated_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (project, finding_id, subsystem, info.get("file_path"),
                  sev, info.get("bug_type"), info.get("title"),
                  info.get("commit_hash"),
                  conf["conf_audit"], conf["conf_fuzzing"],
                  conf["conf_format"], conf["conf_code_review"],
-                 conf["conf_guards"], conf["conf_trust"],
+                 conf["conf_guards"], conf["conf_trust"], conf["conf_deployability"],
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
                  conf_avg, "rejected", reason, found_at, now),
@@ -897,12 +938,38 @@ def sync_project(db: sqlite3.Connection, project: str,
             "new_audits": na, "max_session_mtime": max_session_mtime}
 
 
+# ─── Token usage ──────────────────────────────────────────────────────────
+
+def token_summary(db: sqlite3.Connection,
+                  project: str | None = None) -> dict:
+    """Aggregate token usage across all or one project."""
+    where = "WHERE project=?" if project else ""
+    params = (project,) if project else ()
+    row = db.execute(
+        f"""SELECT
+              COALESCE(SUM(input_tokens), 0) AS input,
+              COALESCE(SUM(output_tokens), 0) AS output,
+              COALESCE(SUM(cache_read_tokens), 0) AS cache_read,
+              COALESCE(SUM(cache_create_tokens), 0) AS cache_create,
+              COALESCE(SUM(ctx_lead_tokens), 0) AS ctx_lead,
+              COALESCE(SUM(ctx_worker_tokens), 0) AS ctx_worker,
+              COALESCE(SUM(ctx_mapper_tokens), 0) AS ctx_mapper,
+              COALESCE(SUM(ctx_skeptic_tokens), 0) AS ctx_skeptic,
+              COALESCE(SUM(ctx_repro_tokens), 0) AS ctx_repro,
+              COUNT(*) AS sessions
+           FROM sessions {where}""",
+        params,
+    ).fetchone()
+    return dict(row)
+
+
 # ─── Reaudit queue ──────────────────────────────────────────────────────────
 
 _CONF_STAGE_COLS = [
     ("conf_audit", "audit"), ("conf_fuzzing", "fuzzing"),
     ("conf_format", "format"), ("conf_code_review", "code_review"),
     ("conf_guards", "guards"), ("conf_trust", "trust"),
+    ("conf_deployability", "deployability"),
     ("conf_repro", "repro"), ("conf_evidence", "evidence"),
     ("conf_novelty", "novelty"), ("conf_severity", "severity"),
 ]
@@ -912,7 +979,8 @@ def reaudit_queue(db: sqlite3.Connection, project: str) -> list[dict]:
     rows = db.execute(
         """SELECT finding_id, subsystem, severity, conf_avg,
                   conf_audit, conf_fuzzing, conf_format, conf_code_review,
-                  conf_guards, conf_trust, conf_repro, conf_evidence,
+                  conf_guards, conf_trust, conf_deployability,
+                  conf_repro, conf_evidence,
                   conf_novelty, conf_severity
            FROM findings
            WHERE project=? AND status IN ('confirmed','pending')""",

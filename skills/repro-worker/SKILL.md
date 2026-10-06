@@ -133,6 +133,29 @@ The apprentice's files are already there:
    Check: is there a `git clone` in the script? If not — rewrite it.
 
 7. **You run it cleanly.** From an empty directory: `bash repro.sh` (or `bash poc.sh`).
+
+7½. **Production verification (mandatory for severity ≥ MEDIUM).**
+    Build the project WITHOUT sanitizers: standard flags (`-O2`, no `-fsanitize`).
+    Run the same PoC/repro. Record the result:
+
+    - **CRASHES-PRODUCTION:** SIGSEGV/SIGABRT/exit≥128 → production DoS confirmed.
+      Save `production-crash.log` (dmesg, coredump backtrace).
+    - **NO-CRASH-PRODUCTION:** the process does not crash → ASAN-only.
+      Check: is there an info leak (OOB data in the response to the client)?
+      Yes → info-leak confirmed, severity stays.
+      No → severity ceiling = LOW, record it in description.md.
+    - **HANGS-PRODUCTION:** hang → DoS confirmed.
+
+    Add to description.md:
+    ```
+    ## Production verification
+    - Build: <flags>
+    - Result: CRASHES-PRODUCTION / NO-CRASH-PRODUCTION / HANGS-PRODUCTION
+    - Log: production-crash.log (if present)
+    ```
+
+    If severity ≥ MEDIUM and NO-CRASH-PRODUCTION and no info leak →
+    **lower the severity to LOW** with a rationale.
    - Memory-safety: expect an ASAN crash or a signal-based crash (exit ≥ 128).
    - Logic: expect an observable effect (file in the wrong place, thread hung, memory grew).
    - Did not reproduce → **fix and retry**. Don't submit a non-working repro.
@@ -157,6 +180,11 @@ The apprentice's files are already there:
    | 7–8 | Stable, on HEAD | Ruled out a false positive |
    | 9 | Deterministic, minimal input | Confirmed the root cause in the code |
    | 10 | Automated check | 100% confident in correctness |
+
+10. **External report draft (if conf_deployability ≥ 5).**
+    Read [shared/report-format.md](../shared/report-format.md) and generate
+    `report-draft.txt` in the candidate's folder. This is a draft email for security@project.
+    The format is free-form, not a template. At most 30 lines without PoC code.
 
 ## Output
 
