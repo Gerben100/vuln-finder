@@ -125,7 +125,7 @@ def build_prompt(project: str) -> str:
 
 
 def _find_session_jsonl(created_after: float) -> Path | None:
-    """Finds the lead's session.jsonl created after created_after.
+    """Finds the lead's session.jsonl modified after created_after.
 
     There is one claude process in the container (the lead, HOME=/app/workspace), the apprentices' logs
     it writes to the `subagents/` subdirectory — we skip it so the tailer takes the lead
@@ -135,7 +135,7 @@ def _find_session_jsonl(created_after: float) -> Path | None:
     if not projects_dir.exists():
         return None
     candidates = sorted(
-        (p for p in projects_dir.rglob("*.jsonl") if p.stat().st_ctime >= created_after),
+        (p for p in projects_dir.rglob("*.jsonl") if p.stat().st_mtime >= created_after),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -315,8 +315,8 @@ def _session_tailer(log_file: "IO", stop_event: threading.Event,
     while not stop_event.is_set():
         try:
             files = sorted(
-                (p for p in projects_dir.rglob("*.jsonl") if p.stat().st_ctime >= session_start),
-                key=lambda p: p.stat().st_ctime,
+                (p for p in projects_dir.rglob("*.jsonl") if p.stat().st_mtime >= session_start),
+                key=lambda p: p.stat().st_mtime,
             ) if projects_dir.exists() else []
         except OSError:
             files = []
