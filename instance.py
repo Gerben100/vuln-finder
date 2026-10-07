@@ -124,6 +124,34 @@ def build_prompt(project: str) -> str:
     return CLAUDE_FUZZ.format(project=project)
 
 
+def _parse_token_usage(jsonl_path: Path) -> dict[str, int]:
+    """Aggregate API token usage from a session's jsonl file."""
+    totals: dict[str, int] = {
+        "input_tokens": 0, "output_tokens": 0,
+        "cache_read_tokens": 0, "cache_create_tokens": 0,
+    }
+    try:
+        with open(jsonl_path) as f:
+            for line in f:
+                if "input_tokens" not in line:
+                    continue
+                import json as _json
+                obj = _json.loads(line)
+                msg = obj.get("message")
+                if not isinstance(msg, dict):
+                    continue
+                usage = msg.get("usage")
+                if not isinstance(usage, dict):
+                    continue
+                totals["input_tokens"] += usage.get("input_tokens", 0)
+                totals["output_tokens"] += usage.get("output_tokens", 0)
+                totals["cache_read_tokens"] += usage.get("cache_read_input_tokens", 0)
+                totals["cache_create_tokens"] += usage.get("cache_creation_input_tokens", 0)
+    except (OSError, ValueError):
+        pass
+    return totals
+
+
 def _find_session_jsonl(created_after: float) -> Path | None:
     """Finds the lead's session.jsonl modified after created_after.
 
@@ -494,7 +522,22 @@ def _cleanup_orphans(session_start: float) -> None:
     print(f"[cleanup] killed {len(to_kill)} orphan processes between sessions", flush=True)
 
 
+def _refresh_credentials() -> None:
+    """Copy credentials from bind-mount before each session.
+    The host's active claude session keeps refreshing the OAuth token,
+    so the bind-mount always has the freshest version."""
+    if not CREDS_SRC.exists():
+        return
+    try:
+        CREDS_DST.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(CREDS_SRC, CREDS_DST)
+        os.chmod(CREDS_DST, 0o644)
+    except OSError:
+        pass
+
+
 def run_session(session_num: int) -> dict:
+    _refresh_credentials()
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     log_path = LOGS_DIR / f"{ts}_session{session_num:03d}.log"
     # Claude's stderr/stdout used to go to DEVNULL — the failure cause was lost.
@@ -597,6 +640,15 @@ def run_session(session_num: int) -> dict:
         stop_tailer.set()
         tailer.join(timeout=3)
 
+        # the lead's jsonl is fully written after proc.wait — we compute metrics here,
+        # so the [token-usage] block below can write them into this same session log.
+        jsonl_path = _find_session_jsonl(session_start)
+        try:
+            jsonl_size = jsonl_path.stat().st_size if jsonl_path else 0
+        except OSError:
+            jsonl_size = 0
+        token_usage = _parse_token_usage(jsonl_path) if jsonl_path else {}
+
         if ctx_out:
             win = CONTEXT_WINDOW
             log.write("\n[ctx-metrics]\n")
@@ -604,6 +656,11 @@ def run_session(session_num: int) -> dict:
                 t = ctx_out[label]
                 pct = int(t * 100 / win) if win else 0
                 log.write(f"| {label} | {t} | {pct}% |\n")
+
+        if token_usage and any(token_usage.values()):
+            log.write("\n[token-usage]\n")
+            for k, v in token_usage.items():
+                log.write(f"| {k} | {v} |\n")
 
         log.write(f"\n[session ended: {ended} rc={rc} at {datetime.now().isoformat()}]\n")
 
@@ -620,12 +677,6 @@ def run_session(session_num: int) -> dict:
     out_txt = _tail_file(stdout_path)
     combined = err_txt + "\n" + out_txt
 
-    jsonl_path = _find_session_jsonl(session_start)
-    try:
-        jsonl_size = jsonl_path.stat().st_size if jsonl_path else 0
-    except OSError:
-        jsonl_size = 0
-
     if ended == "timeout":
         outcome, cause = "TIMEOUT", "-"        # ran the full limit — normal
     elif duration < MIN_HEALTHY_SECS:
@@ -638,10 +689,15 @@ def run_session(session_num: int) -> dict:
     marker_line = _first_marker_line(combined) if outcome in ("SHORT_FAIL", "ERROR") else ""
 
     # Machine-readable outcome line — it later shows everything without reading session.jsonl
+    tok = token_usage
+    tok_str = (f"  in={tok['input_tokens']}  out={tok['output_tokens']}"
+               f"  cache_read={tok['cache_read_tokens']}"
+               f"  cache_create={tok['cache_create_tokens']}"
+               if tok else "")
     _append_health(
         f"{datetime.now().isoformat()}  session={session_num:04d}  "
         f"outcome={outcome}  dur={duration:.1f}s  rc={rc}  cause={cause}  "
-        f"jsonl={jsonl_size}B  stderr={marker_line!r}"
+        f"jsonl={jsonl_size}B{tok_str}  stderr={marker_line!r}"
     )
 
     print(
