@@ -86,6 +86,7 @@ class ProjectSpec:
     url: str = ""
     commit: str = ""
     hours: str = ""
+    mapper_context: str = ""
 
 
 def parse_active_projects() -> list[ProjectSpec]:
@@ -142,6 +143,8 @@ def parse_active_projects() -> list[ProjectSpec]:
                     spec.commit = v
                 elif k == "hours":
                     spec.hours = v
+                elif k == "mapper_context":
+                    spec.mapper_context = v
 
             projects.append(spec)
     return projects
@@ -266,6 +269,19 @@ def _install_quadlet(name: str, spec: ProjectSpec) -> None:
         f"Environment=PROJECT_COMMIT={spec.commit}"
         if spec.commit else "# no PROJECT_COMMIT"
     )
+    # Mapper context — a file with additional context for the mapper agent
+    mapper_ctx_file = Path(spec.mapper_context).resolve() if spec.mapper_context else None
+    if mapper_ctx_file and not mapper_ctx_file.is_file():
+        log.warning("mapper_context=%s not found — ignoring", spec.mapper_context)
+        mapper_ctx_file = None
+    mapper_ctx_volume = (
+        f"Volume={mapper_ctx_file}:/app/mapper-context.md:ro,z"
+        if mapper_ctx_file else "# no mapper context"
+    )
+    mapper_ctx_env = (
+        "Environment=MAPPER_CONTEXT=/app/mapper-context.md"
+        if mapper_ctx_file else "# no MAPPER_CONTEXT"
+    )
 
     quadlet = f"""\
 [Unit]
@@ -294,12 +310,14 @@ Volume={CLAUDE_AUTH_DIR}:/app/claude-auth:ro,z
 {skills_volume}
 {deps_volume}
 {source_volume}
+{mapper_ctx_volume}
 
 # Environment
 Environment=PROJECT_NAME={project}
 Environment=SUBSYSTEM_PARALLELISM={parallelism}
 {project_url_env}
 {project_commit_env}
+{mapper_ctx_env}
 {container_env_quadlet}
 
 [Service]
@@ -383,6 +401,12 @@ def ensure_container(spec: ProjectSpec) -> None:
             log.error("PROJECT_URL=%s is not a directory — skipping %s", spec.url, name)
             return
 
+    # Mapper context — a file with additional context for the mapper agent
+    mapper_ctx_file = Path(spec.mapper_context).resolve() if spec.mapper_context else None
+    if mapper_ctx_file and not mapper_ctx_file.is_file():
+        log.warning("mapper_context=%s not found — ignoring", spec.mapper_context)
+        mapper_ctx_file = None
+
     cmd = [
         "podman", "run", "-d", "--init",
         "--name", name,
@@ -404,11 +428,14 @@ def ensure_container(spec: ProjectSpec) -> None:
         *(["-v", f"{deps_file}:/app/deps.list:ro,z"] if deps_file.exists() else []),
         # ── Local repository (read-only) ─────────────────────────
         *(["-v", f"{local_repo}:/app/source-repo:ro,z"] if local_repo else []),
+        # ── Mapper context (read-only) ────────────────────────────────
+        *(["-v", f"{mapper_ctx_file}:/app/mapper-context.md:ro,z"] if mapper_ctx_file else []),
         # ── Env ────────────────────────────────────────────────────────
         "-e", f"PROJECT_NAME={project}",
         "-e", f"SUBSYSTEM_PARALLELISM={parallelism}",
         *(["-e", f"PROJECT_URL={'/app/source-repo' if local_repo else spec.url}"] if spec.url else []),
         *(["-e", f"PROJECT_COMMIT={spec.commit}"] if spec.commit else []),
+        *(["-e", "MAPPER_CONTEXT=/app/mapper-context.md"] if mapper_ctx_file else []),
         *[arg for k, v in (
             {**CONTAINER_ENV, **({"RESEARCH_HOURS": spec.hours} if spec.hours else {})}
         ).items() for arg in ("-e", f"{k}={v}")],

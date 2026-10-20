@@ -76,6 +76,11 @@ the call argument and in env `PROJECT_NAME`.
       «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
       mode: pick, N: <N × QUEUE_DEPTH>, project: <project name>.»
       Pass `subagent_type: "mapper"` **without the `model` parameter**.
+
+      **Context for the mapper:** if `$MAPPER_CONTEXT` is set and the file exists —
+      read it (`cat $MAPPER_CONTEXT`) and include its contents in the mapper's prompt:
+      «Additional context from the operator: <file contents>». The mapper must
+      take this context into account when building the map and prioritizing targets.
       Write the whole returned block into `targets.md`, take the first `N` from there.
 
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
