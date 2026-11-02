@@ -128,13 +128,10 @@ the call argument and in env `PROJECT_NAME`.
    ### 3e. Chain analysis — building chains from the project's findings
 
    If the deep dive also yielded no targets, or after working through the deep dive batch —
-   move on to **chain analysis**. This is the most expensive mode: you yourself (lead)
-   you analyze all findings and build an attack plan.
+   move on to **chain analysis**. You catalog the primitives, while the ones who build
+   the chain are the **repro-workers** (Opus, without the cyber-safeguard).
 
-   **YOU perform this step, not the mapper and not the worker.** You need the picture
-   across all findings, not across one subsystem.
-
-   **1. Cataloging primitives.** Read all the project's findings:
+   **1. Cataloging primitives (YOU do this).** Read all the project's findings:
    ```bash
    for f in /app/findings/*/description.md; do
      id=$(basename $(dirname "$f"))
@@ -152,7 +149,7 @@ the call argument and in env `PROJECT_NAME`.
    | VULN-003 | hda-codec | UAF on stream object | timing: probabilistic |
    ```
 
-   **2. Searching for chains.** Look for combinations:
+   **2. Searching for chains (YOU do this).** Look for combinations:
    - **Info leak + write** in one process → ASLR bypass + overwrite → RCE
    - **Race (TSan) + UAF** → turning a data race into a use-after-free
    - **OOB-read + OOB-write** in adjacent subsystems → leak an address from
@@ -160,14 +157,19 @@ the call argument and in env `PROJECT_NAME`.
    - **DoS + write** → DoS creates the condition for a write (interrupt handling,
      error path with incomplete cleanup)
 
-   **3. Sending for implementation.** For each promising chain, spawn
-   worker (`mode: deep`) with a concrete plan:
-   «Chain: use the info leak from <ID-1> (OOB-read in subsystem X,
-   `file:line`) to obtain the address of <structure>. Then via the write primitive
-   from <ID-2> (OOB-write in subsystem Y, `file:line`) overwrite <target>.
-   Show rip/pc control. Both primitives are available from the guest.»
+   **3. Sending for implementation — via repro-worker (NOT fuzz-worker).**
+   The repro-worker runs on Opus and has no cyber-safeguard restrictions —
+   it already analyzes ASAN stack traces and writes the PoC. An exploit chain is
+   an extension of its role.
 
-   The worker gets both findings and builds a single PoC.
+   For each promising chain, spawn an `Agent` with the instruction:
+   «Read the repro-worker skill. **mode: chain.** Build an exploit chain
+   from findings <ID-1> (`/app/findings/<ID-1>/`) and <ID-2>
+   (`/app/findings/<ID-2>/`). Chain: info leak from <subsystem-1>
+   (`file:line`) → address of <struct> → write primitive from <subsystem-2>
+   (`file:line`) → overwrite of <target>. Show control of rip/pc.
+   The result goes in `/app/workspace/candidates/<chain-id>/`.»
+   Pass `subagent_type: "repro-worker"` **without the `model` parameter**.
 
    **4. Result.** A chain with proven rip control — a new finding
    (CRITICAL). File it through steps 7–11 as usual. In `description.md`

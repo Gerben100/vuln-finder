@@ -152,25 +152,20 @@ device access from multiple vCPUs, parallel hotplug/unplug, migration
 during I/O. Save the TSan output to `subsystems/<subsystem>/tsan-raw.log`.
 A data race found is a candidate if it leads to UAF or state corruption.
 
-### D2. Exploit chain — escalating the write primitive
+### D2. Write-primitive analysis
 
 If an existing finding contains a **write primitive** (OOB write, heap
-overflow, UAF with write):
+overflow, UAF with write) — assess controllability:
 
-1. **Controllability**: what exactly does the attacker control? offset, size,
-   the content? Write a PoC demonstrating control: a write at an arbitrary
+1. **What does the attacker control?** offset, size, content?
+   Write a PoC demonstrating control: a write to an arbitrary
    offset or with arbitrary data.
-2. **Overwrite targets**: find in the process memory, near the vulnerable buffer,
-   function pointers, vtable, callback structures. `gdb` + `p/x`:
-   ```bash
-   # Example: what lies after the vulnerable buffer
-   gdb -batch -ex 'break vulnerable_func' -ex 'run' -ex 'x/32gx $rdi' ./target
-   ```
-3. **Bypassing protections**: if ASLR/PIE — look for an info leak in the same or an adjacent
-   subsystem (OOB-read, uninit memory). Info leak + write = chain.
-4. **Chain PoC**: write exploit.py/exploit.c that demonstrates
-   the entire path: leak → overwrite → control over the execution flow.
-   Full RCE is not required — it's enough to show `pc/rip control`.
+2. **Next to the buffer**: what lies nearby in the heap — function pointers,
+   callback structures? `gdb` + `x/32gx`.
+3. **Info leak nearby**: is there an OOB-read / uninit in the same subsystem?
+
+The result: an updated checkpoint with a controllability assessment. Do not write
+exploit chain — this is repro-worker's job in `mode: chain`.
 
 ### D3. Long-running fuzzing
 
@@ -182,29 +177,7 @@ If the subsystem was covered only by a short run (`conf_fuzzing ≤ 5`):
 - **MSan build** (`-fsanitize=memory`) — catches reads of uninitialized
   memory (info leak primitives). MSan and ASAN are incompatible — a separate build.
 
-### D4. Chain mode — a chain of several primitives
-
-If the lead passed a **chain plan** (links to 2+ existing findings) —
-your task is to assemble a single PoC combining the primitives:
-
-1. **Read both/all findings** (`description.md` + `repro.sh` of each).
-   Figure out: what the attacker controls in each primitive, which conditions
-   of triggering, whether they're accessible from the same process/context.
-2. **Compatibility**: are both primitives available from a single guest? Can you
-   call them sequentially without a reload? Are special timings needed?
-3. **Write a chain exploit** (`exploit.c` or `exploit.py`):
-   - Stage 1: trigger info leak → parse the address
-   - Stage 2: compute the target address (vtable, callback, cred struct)
-   - Stage 3: trigger the write primitive with the computed address
-   - Stage 4: demonstrate control of `rip`/`pc` or payload execution
-4. **If the full chain does not work out** — show the maximum: the leak works,
-   the write is controllable, but no overwrite target was found → write it up as is,
-   severity HIGH (not CRITICAL).
-
-Chain-exploit artifacts → `candidates/<chain-id>/`. In `description.md`
-specify the IDs of all primitives used.
-
-### D5. Severity scoring in deep dive
+### D4. Severity scoring in deep dive
 
 In a deep dive the severity scale accounts for the chain:
 - Proven **write-what-where control** → at least HIGH

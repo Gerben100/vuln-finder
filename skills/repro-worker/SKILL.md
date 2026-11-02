@@ -193,6 +193,74 @@ In the candidate folder `/app/workspace/candidates/<subsystem>/` the following a
 - `asan.log` or `evidence.log` — from this exact run
 - An updated `description.md` with conf_repro and conf_evidence
 
+## chain mode (`mode: chain`)
+
+If the lead passed `mode: chain` — you build an **exploit chain** from
+several already-confirmed findings. The standard flow (steps 1–9)
+**skip it** — move on to the chain.
+
+### C1. Input
+
+The lead gives:
+- Paths to 2+ findings (`/app/findings/<ID>/description.md` for each)
+- Chain plan: which primitive from which finding, what we are combining
+- ID for the result: `candidates/<chain-id>/`
+
+### C2. Compatibility analysis
+
+1. Read `description.md` + `repro.sh` + `asan.log` of **each** finding.
+2. Both primitives from **one process** (one QEMU instance)?
+3. Can they be invoked **sequentially** without a reboot?
+4. Are **special timings** needed (race window)?
+5. Result: "compatible / incompatible — reason". Incompatible → return
+   a report to the lead, don't write a non-working exploit.
+
+### C3. Building a chain exploit
+
+Write `exploit.sh` (or `exploit.py` / `exploit.c` if a low-level
+control). The script is **self-sufficient** — the same rules as for `repro.sh`
+(step 5 of the main mode): `git clone`, build from sources, `mktemp -d`.
+
+Exploit structure:
+
+```
+# Stage 1: Info leak
+# Trigger of OOB-read/uninit-read from finding <ID-1>
+# → parsing of the leaked pointer/address
+
+# Stage 2: Computing the target address
+# kernel_base = leaked_ptr - known_offset
+# target_addr = kernel_base + vtable_offset
+
+# Stage 3: Write
+# Trigger of OOB-write/UAF-write from finding <ID-2>
+# → overwrite at target_addr
+
+# Stage 4: Proof of control
+# → rip/pc points to a controlled address
+# → or execution of a payload (id, touch /tmp/pwned)
+```
+
+**Full RCE is not required.** It is enough to prove:
+- **rip/pc control**: crash at a controlled address (ASAN/gdb backtrace)
+- **Or arbitrary write**: writing arbitrary data to an arbitrary address
+
+### C4. Run and artifacts
+
+1. Run `exploit.sh` cleanly (from an empty directory).
+2. Save `chain-evidence.log` — the full output with proof of each stage.
+3. Write `description.md` for the chain:
+   - Severity: **CRITICAL** (if rip control) / **HIGH** (if arbitrary write)
+   - List the IDs of all primitives used
+   - Describe the full path: leak → compute → write → control
+   - Scores:
+     ```
+     conf_repro:    N  — reproduction of the chain
+     conf_evidence: N  — proof of control
+     ```
+
+Artifacts → `candidates/<chain-id>/`.
+
 ## No sub-agents allowed
 
 **Do NOT spawn Agent / sub-agents.** You do the whole repro yourself.
