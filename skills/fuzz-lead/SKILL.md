@@ -84,9 +84,47 @@ the call argument and in env `PROJECT_NAME`.
       Write the whole returned block into `targets.md`, take the first `N` from there.
 
    Mapper will return an `ASSIGNMENTS:` block with subsystems or `NO_TARGETS`.
-   If `NO_TARGETS` — record in `progress.md` that the audit is complete, and end the session.
+
+   **`NO_TARGETS` ≠ the end — switch to deep dive mode (step 3d).**
 
    At the end of the session (step 13) remove from `targets.md` what you handled.
+
+   ### 3d. Deep dive — in-depth research of closed subsystems
+
+   If the mapper returned `NO_TARGETS`, all subsystems are closed or interrupted —
+   switch to the **deep investigation** of already-covered subsystems.
+   Goal: find race conditions, build exploit chains, raise severity.
+
+   **Target selection for deep dive:**
+   ```bash
+   # 1. Findings with write primitives (OOB-write, UAF, heap overflow)
+   grep -rl 'OOB.*write\|heap.*overflow\|use.after.free\|UAF\|buffer.*overfl' \
+     /app/findings/*/description.md 2>/dev/null
+   # 2. Subsystems with conf_fuzzing ≤ 5 (under-researched)
+   grep -B2 'conf_fuzzing:.*[1-5]$' /app/workspace/subsystems/*.md 2>/dev/null
+   # 3. Closed subsystems with complex concurrent logic
+   grep 'CLOSED' /app/workspace/security-policy.md
+   ```
+
+   **Priority:**
+   1. Subsystems with a **write primitive** in an existing finding → task:
+      «build an exploit chain: write-what-where control, ASLR bypass, RCE».
+   2. Subsystems with **concurrent code** (locks, atomic, shared state) →
+      task: «TSan build + race condition stress test».
+   3. Subsystems with `conf_fuzzing ≤ 5` → task: «long fuzzing 30+ min,
+      extended corpus, crafted mutations».
+   4. HIGH-severity findings with `conf_avg < 8` → task: «deepen the evidence,
+      raise confidence».
+
+   Take up to `N` targets. If none fit — **then** record in
+   `progress.md` that the audit and deep dive are finished, and end the session.
+
+   You spawn the apprentices (step 5) with **`mode: deep`** in the prompt. To each specify:
+   - `mode: deep` — activates the extended methodology in fuzz-worker
+   - Path to an existing finding (`/app/findings/<ID>/description.md`) or
+     checkpoint (`subsystems/<subsystem>.md`)
+   - A specific task from the priorities above
+   After that, steps 6–13 work as usual.
 
 4. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
    taken from the queue — the queue may have gone stale while the previous batches were being worked through.

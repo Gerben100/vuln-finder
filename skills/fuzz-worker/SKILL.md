@@ -128,6 +128,71 @@ You do NOT decide what becomes a finding — that is the lead's job.
 
 Writing up into `/app/findings/` is NOT your job.
 
+## deep dive mode (`mode: deep`)
+
+If the lead passed `mode: deep` — you work with an **already investigated**
+subsystem. The lead gives the path to an existing finding or checkpoint and
+a specific task. **Skip** the standard audit (steps 1–7) — move on
+to the in-depth methods below. The `subsystems/<subsystem>.md` checkpoint is mandatory.
+
+### D1. ThreadSanitizer (TSan) — hunting race conditions
+
+For subsystems with concurrent access (shared state, locks, threads, async I/O):
+
+```bash
+# Build with TSan (separate directory, do NOT overwrite the ASAN build)
+mkdir -p build-tsan && cd build-tsan
+CC=clang CFLAGS="-fsanitize=thread -g -O1" \
+  ../configure --enable-debug  # or the meson/cmake equivalent
+make -j$(nproc)
+```
+
+Run the subsystem tests and **crafted contention scenarios**: simultaneous
+device access from multiple vCPUs, parallel hotplug/unplug, migration
+during I/O. Save the TSan output to `subsystems/<subsystem>/tsan-raw.log`.
+A data race found is a candidate if it leads to UAF or state corruption.
+
+### D2. Exploit chain — escalating the write primitive
+
+If an existing finding contains a **write primitive** (OOB write, heap
+overflow, UAF with write):
+
+1. **Controllability**: what exactly does the attacker control? offset, size,
+   the content? Write a PoC demonstrating control: a write at an arbitrary
+   offset or with arbitrary data.
+2. **Overwrite targets**: find in the process memory, near the vulnerable buffer,
+   function pointers, vtable, callback structures. `gdb` + `p/x`:
+   ```bash
+   # Example: what lies after the vulnerable buffer
+   gdb -batch -ex 'break vulnerable_func' -ex 'run' -ex 'x/32gx $rdi' ./target
+   ```
+3. **Bypassing protections**: if ASLR/PIE — look for an info leak in the same or an adjacent
+   subsystem (OOB-read, uninit memory). Info leak + write = chain.
+4. **Chain PoC**: write exploit.py/exploit.c that demonstrates
+   the entire path: leak → overwrite → control over the execution flow.
+   Full RCE is not required — it's enough to show `pc/rip control`.
+
+### D3. Long-running fuzzing
+
+If the subsystem was covered only by a short run (`conf_fuzzing ≤ 5`):
+
+- Expand the corpus: extract real data from the project's tests, generate
+  crafted inputs based on boundary values from the audit (step 3 of the main mode).
+- Fuzzing for **at least 30 minutes** (libFuzzer/AFL). For race conditions — with `--jobs=4`.
+- **MSan build** (`-fsanitize=memory`) — catches reads of uninitialized
+  memory (info leak primitives). MSan and ASAN are incompatible — a separate build.
+
+### D4. Severity scoring in deep dive
+
+In a deep dive the severity scale accounts for the chain:
+- Proven **write-what-where control** → at least HIGH
+- Proven **leak + write chain** → HIGH, with RCE potential → CRITICAL
+- Proven **race → UAF → write** → HIGH
+- Only a TSan data race with no consequences → update the checkpoint, do not file
+
+Set the `conf_audit` and `conf_fuzzing` scores on the extended scale: a deep dive
+with TSan/MSan/30-min fuzzing deserves 7+ with a thorough run.
+
 ## No sub-agents allowed
 
 **Do NOT spawn Agent / sub-agents.** You do the whole audit yourself — reading code,
