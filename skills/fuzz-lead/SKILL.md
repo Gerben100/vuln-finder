@@ -116,8 +116,7 @@ the call argument and in env `PROJECT_NAME`.
    4. HIGH-severity findings with `conf_avg < 8` → task: «deepen the evidence,
       raise confidence».
 
-   Take up to `N` targets. If none fit — **then** record in
-   `progress.md` that the audit and deep dive are finished, and end the session.
+   Take up to `N` targets. If none fit — move on to step 3e.
 
    You spawn the apprentices (step 5) with **`mode: deep`** in the prompt. To each specify:
    - `mode: deep` — activates the extended methodology in fuzz-worker
@@ -125,6 +124,56 @@ the call argument and in env `PROJECT_NAME`.
      checkpoint (`subsystems/<subsystem>.md`)
    - A specific task from the priorities above
    After that, steps 6–13 work as usual.
+
+   ### 3e. Chain analysis — building chains from the project's findings
+
+   If the deep dive also yielded no targets, or after working through the deep dive batch —
+   move on to **chain analysis**. This is the most expensive mode: you yourself (lead)
+   you analyze all findings and build an attack plan.
+
+   **YOU perform this step, not the mapper and not the worker.** You need the picture
+   across all findings, not across one subsystem.
+
+   **1. Cataloging primitives.** Read all the project's findings:
+   ```bash
+   for f in /app/findings/*/description.md; do
+     id=$(basename $(dirname "$f"))
+     echo "=== $id ==="
+     sed -n '/^Severity:/p; /^#.*:/p; /write\|read\|UAF\|race\|leak\|overflow/Ip' "$f"
+   done
+   ```
+   Build a table in `progress.md`:
+   ```
+   ## Chain analysis — primitives
+   | ID | Subsystem | Primitive | Attacker control |
+   |---|---|---|---|
+   | VULN-001 | virtio-net | heap OOB-write 4 bytes | offset: partial, data: full |
+   | VULN-002 | usb-xhci | OOB-read 256 bytes | offset: full |
+   | VULN-003 | hda-codec | UAF on stream object | timing: probabilistic |
+   ```
+
+   **2. Searching for chains.** Look for combinations:
+   - **Info leak + write** in one process → ASLR bypass + overwrite → RCE
+   - **Race (TSan) + UAF** → turning a data race into a use-after-free
+   - **OOB-read + OOB-write** in adjacent subsystems → leak an address from
+     one device, overwrite via another
+   - **DoS + write** → DoS creates the condition for a write (interrupt handling,
+     error path with incomplete cleanup)
+
+   **3. Sending for implementation.** For each promising chain, spawn
+   worker (`mode: deep`) with a concrete plan:
+   «Chain: use the info leak from <ID-1> (OOB-read in subsystem X,
+   `file:line`) to obtain the address of <structure>. Then via the write primitive
+   from <ID-2> (OOB-write in subsystem Y, `file:line`) overwrite <target>.
+   Show rip/pc control. Both primitives are available from the guest.»
+
+   The worker gets both findings and builds a single PoC.
+
+   **4. Result.** A chain with proven rip control — a new finding
+   (CRITICAL). File it through steps 7–11 as usual. In `description.md`
+   specify the IDs of all primitives used and describe the full attack path.
+
+   If no chains are found — record in `progress.md` and end the session.
 
 4. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
    taken from the queue — the queue may have gone stale while the previous batches were being worked through.

@@ -182,12 +182,35 @@ If the subsystem was covered only by a short run (`conf_fuzzing ≤ 5`):
 - **MSan build** (`-fsanitize=memory`) — catches reads of uninitialized
   memory (info leak primitives). MSan and ASAN are incompatible — a separate build.
 
-### D4. Severity scoring in deep dive
+### D4. Chain mode — a chain of several primitives
+
+If the lead passed a **chain plan** (links to 2+ existing findings) —
+your task is to assemble a single PoC combining the primitives:
+
+1. **Read both/all findings** (`description.md` + `repro.sh` of each).
+   Figure out: what the attacker controls in each primitive, which conditions
+   of triggering, whether they're accessible from the same process/context.
+2. **Compatibility**: are both primitives available from a single guest? Can you
+   call them sequentially without a reload? Are special timings needed?
+3. **Write a chain exploit** (`exploit.c` or `exploit.py`):
+   - Stage 1: trigger info leak → parse the address
+   - Stage 2: compute the target address (vtable, callback, cred struct)
+   - Stage 3: trigger the write primitive with the computed address
+   - Stage 4: demonstrate control of `rip`/`pc` or payload execution
+4. **If the full chain does not work out** — show the maximum: the leak works,
+   the write is controllable, but no overwrite target was found → write it up as is,
+   severity HIGH (not CRITICAL).
+
+Chain-exploit artifacts → `candidates/<chain-id>/`. In `description.md`
+specify the IDs of all primitives used.
+
+### D5. Severity scoring in deep dive
 
 In a deep dive the severity scale accounts for the chain:
 - Proven **write-what-where control** → at least HIGH
 - Proven **leak + write chain** → HIGH, with RCE potential → CRITICAL
 - Proven **race → UAF → write** → HIGH
+- Proven **rip/pc control** → CRITICAL
 - Only a TSan data race with no consequences → update the checkpoint, do not file
 
 Set the `conf_audit` and `conf_fuzzing` scores on the extended scale: a deep dive
