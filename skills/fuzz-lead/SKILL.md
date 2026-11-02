@@ -106,23 +106,35 @@ the call argument and in env `PROJECT_NAME`.
    grep 'CLOSED' /app/workspace/security-policy.md
    ```
 
-   **Priority:**
-   1. Subsystems with a **write primitive** in an existing finding → task:
-      «build an exploit chain: write-what-where control, ASLR bypass, RCE».
+   **Priority and routing by roles:**
+
+   1. Findings with a **write primitive** (OOB-write, UAF, heap overflow) →
+      **repro-worker** with `mode: analyze`:
+      «Read the repro-worker skill. mode: analyze. Assess the exploitability
+      finding `/app/findings/<ID>/`.»
+      Pass `subagent_type: "repro-worker"`.
+      Repro-worker inspects the heap, assesses control — this is exploit work,
+      the fuzz-worker's cyber-safeguard will trigger.
+
    2. Subsystems with **concurrent code** (locks, atomic, shared state) →
-      task: «TSan build + race condition stress test».
-   3. Subsystems with `conf_fuzzing ≤ 5` → task: «long fuzzing 30+ min,
-      extended corpus, crafted mutations».
-   4. HIGH-severity findings with `conf_avg < 8` → task: «deepen the evidence,
-      raise confidence».
+      **fuzz-worker** with `mode: deep`:
+      «TSan build + race condition stress test».
+
+   3. Subsystems with `conf_fuzzing ≤ 5` →
+      **fuzz-worker** with `mode: deep`:
+      «long fuzzing 30+ min, extended corpus, MSan».
+
+   4. HIGH-severity findings with `conf_avg < 8` →
+      **fuzz-worker** with `mode: deep`:
+      «deepen the proof, raise confidence».
 
    Take up to `N` targets. If none fit — move on to step 3e.
 
-   You spawn the apprentices (step 5) with **`mode: deep`** in the prompt. To each specify:
-   - `mode: deep` — activates the extended methodology in fuzz-worker
-   - Path to an existing finding (`/app/findings/<ID>/description.md`) or
-     checkpoint (`subsystems/<subsystem>.md`)
-   - A specific task from the priorities above
+   You spawn the agents in **ONE message** (in parallel):
+   - to fuzz-workers: `mode: deep` + path to the checkpoint + the task.
+     Pass `model: "$CLAUDE_MODEL_WORKER"`.
+   - to repro-workers: `mode: analyze` + path to the finding.
+     Pass `subagent_type: "repro-worker"` **without `model`**.
    After that, steps 6–13 work as usual.
 
    ### 3e. Chain analysis — building chains from the project's findings

@@ -193,6 +193,46 @@ In the candidate folder `/app/workspace/candidates/<subsystem>/` the following a
 - `asan.log` or `evidence.log` — from this exact run
 - An updated `description.md` with conf_repro and conf_evidence
 
+## analyze mode (`mode: analyze`)
+
+If the lead passed `mode: analyze` — you assess the **exploitability**
+an existing finding with a write primitive. **Skip** the standard flow.
+
+### A1. Input
+
+The lead gives the path to the finding (`/app/findings/<ID>/description.md`).
+Read `description.md` + `repro.sh` + `asan.log`.
+
+### A2. Controllability analysis
+
+1. **What does the attacker control?** offset, size, the write content?
+   Vary the input in `repro.sh` and observe through gdb:
+   ```bash
+   gdb -batch -ex 'break <vulnerable_func>' -ex 'run' \
+     -ex 'x/32gx $rdi' -ex 'info registers' ./target < crafted_input
+   ```
+2. **Heap layout**: what lies next to the vulnerable buffer — pointers to
+   functions, vtable, callback structures, `QEMUTimer`, `AddressSpace`?
+3. **Info leak nearby**: is there an OOB-read / uninit-read in the same or
+   an adjacent subsystem? Check via an MSan build.
+4. **Size control**: can the OOB be increased to an arbitrary amount?
+
+### A3. Result
+
+Update the finding's `description.md`, add a section:
+```
+## Exploitability analysis
+- Write primitive: <type> (OOB-write / UAF-write / heap overflow)
+- Offset control: <none / partial N bytes / full>
+- Data control: <none / partial / full>
+- Neighboring structures: <what you found in the heap>
+- Info leak: <has ID / none / potential in subsystem X>
+- Verdict: <exploitable — chain candidate / limited / not exploitable>
+```
+
+If the verdict is `exploitable` — the lead may send you on further
+in `mode: chain` with a concrete chain plan.
+
 ## chain mode (`mode: chain`)
 
 If the lead passed `mode: chain` — you build an **exploit chain** from

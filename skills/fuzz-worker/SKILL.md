@@ -152,22 +152,7 @@ device access from multiple vCPUs, parallel hotplug/unplug, migration
 during I/O. Save the TSan output to `subsystems/<subsystem>/tsan-raw.log`.
 A data race found is a candidate if it leads to UAF or state corruption.
 
-### D2. Write-primitive analysis
-
-If an existing finding contains a **write primitive** (OOB write, heap
-overflow, UAF with write) — assess controllability:
-
-1. **What does the attacker control?** offset, size, content?
-   Write a PoC demonstrating control: a write to an arbitrary
-   offset or with arbitrary data.
-2. **Next to the buffer**: what lies nearby in the heap — function pointers,
-   callback structures? `gdb` + `x/32gx`.
-3. **Info leak nearby**: is there an OOB-read / uninit in the same subsystem?
-
-The result: an updated checkpoint with a controllability assessment. Do not write
-exploit chain — this is repro-worker's job in `mode: chain`.
-
-### D3. Long-running fuzzing
+### D2. Long-running fuzzing
 
 If the subsystem was covered only by a short run (`conf_fuzzing ≤ 5`):
 
@@ -177,23 +162,34 @@ If the subsystem was covered only by a short run (`conf_fuzzing ≤ 5`):
 - **MSan build** (`-fsanitize=memory`) — catches reads of uninitialized
   memory (info leak primitives). MSan and ASAN are incompatible — a separate build.
 
-### D4. Severity scoring in deep dive
+### D3. Severity scoring in deep dive
 
-In a deep dive the severity scale accounts for the chain:
-- Proven **write-what-where control** → at least HIGH
-- Proven **leak + write chain** → HIGH, with RCE potential → CRITICAL
-- Proven **race → UAF → write** → HIGH
-- Proven **rip/pc control** → CRITICAL
+- A TSan data race leading to UAF or state corruption → file a candidate
 - Only a TSan data race with no consequences → update the checkpoint, do not file
+- New crashes from long fuzzing → file as usual
+
+**Analysis of write primitives, exploit chains, gdb heap inspection — NOT your
+task.** The repro-worker does that (without cyber-safeguard). Your area:
+detection via sanitizers and fuzzing.
 
 Set the `conf_audit` and `conf_fuzzing` scores on the extended scale: a deep dive
 with TSan/MSan/30-min fuzzing deserves 7+ with a thorough run.
 
-## No sub-agents allowed
+## Sub-agents
 
-**Do NOT spawn Agent / sub-agents.** You do the whole audit yourself — reading code,
-fuzzing, generating inputs, checking guards. Delegating files to sub-agents
-fragments the audit, wastes context and breaks the integrity of the analysis.
+**In the normal mode (steps 1–11) — do NOT spawn an Agent.** You do the whole audit
+yourself: reading code, fuzzing, generating inputs, checking guards. Delegation
+fragments the audit and breaks the integrity of the analysis.
+
+**In deep dive (`mode: deep`) — you MAY delegate phases.** Deep dive includes
+heavy operations (TSan build, 30+ min fuzzing, MSan) that fill up
+context. If the context is >70% full, split the work:
+- Spawn an `Agent` for a separate phase: "Build the project with TSan in build-tsan/,
+  run the tests of subsystem <X>, save the logs to subsystems/<X>/tsan-raw.log».
+- Pass `model: "$CLAUDE_MODEL_WORKER"`.
+- Continue with the results yourself after the agent returns.
+At most 2 sub-agents per deep dive session. Each gets **one task**
+(build+run), not "analyze the subsystem".
 
 ## Not a defect — don't write it up
 
