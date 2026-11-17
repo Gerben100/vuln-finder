@@ -522,14 +522,30 @@ def _cleanup_orphans(session_start: float) -> None:
     print(f"[cleanup] killed {len(to_kill)} orphan processes between sessions", flush=True)
 
 
+def _get_oauth_expiry(path: Path) -> int:
+    """Return expiresAt (ms epoch) from credentials file, or 0 on error."""
+    try:
+        data = json.loads(path.read_text())
+        return int(data.get("claudeAiOauth", {}).get("expiresAt", 0))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return 0
+
+
 def _refresh_credentials() -> None:
-    """Copy credentials from bind-mount before each session.
-    The host's active claude session keeps refreshing the OAuth token,
-    so the bind-mount always has the freshest version."""
+    """Copy credentials from bind-mount, but only if they're newer.
+
+    Claude Code auto-refreshes OAuth tokens via the refresh token and writes
+    the updated credentials back to CREDS_DST.  Blindly overwriting with the
+    host copy (CREDS_SRC) would replace a freshly refreshed token with a stale
+    one, causing AUTH failures."""
     if not CREDS_SRC.exists():
         return
     try:
         CREDS_DST.parent.mkdir(parents=True, exist_ok=True)
+        src_exp = _get_oauth_expiry(CREDS_SRC)
+        dst_exp = _get_oauth_expiry(CREDS_DST)
+        if dst_exp >= src_exp and dst_exp > 0:
+            return
         shutil.copy2(CREDS_SRC, CREDS_DST)
         os.chmod(CREDS_DST, 0o644)
     except OSError:
