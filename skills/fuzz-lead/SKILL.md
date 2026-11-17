@@ -64,15 +64,26 @@ the call argument and in env `PROJECT_NAME`.
    **The target queue — `/app/workspace/targets.md`.** These are `ASSIGNMENTS:` blocks from
    past mapper calls that haven't been worked through yet. The order of actions:
 
-   a. Is there a `reaudit-queue.md` and is it non-empty? Then **the queue is invalid**:
-      reaudit — priority #1, and the queue was built up before it appeared. Delete
-      `targets.md` and go to step (c).
+   a. Is there a `reaudit-queue.md` and is it non-empty (contains subsystems or
+      low-confidence findings)? Then **reaudit — priority #1**.
+      Clear `targets.md`. **Generate tasks directly from reaudit-queue,
+      WITHOUT the mapper** — the mapper doesn't know about reaudit, will return NO_TARGETS and
+      will waste tokens. For each entry in reaudit-queue:
+
+      - **Subsystem with `conf_audit < 9`:** task = `reaudit: true`, subsystem,
+        current conf_audit/conf_fuzzing, weak stages. Worker will get
+        `mode: deep` + a specific task (raise conf to 9).
+      - **Low-confidence finding:** task = `reaudit: true`,
+        finding_id, weak stages (trust, deployability, etc.). Worker
+        strengthens the evidence base.
+
+      Take up to `N` tasks and go to step 5 (spawning apprentices).
 
    b. Otherwise read `targets.md`. If it has at least `N` tasks — take
       the first `N`, **do not run the mapper in this session at all**. This is the main
       savings: the mapper rereads the whole map and costs more than you.
 
-   c. There is no queue, or it's small or invalid — you spawn an `Agent`:
+   c. There is no queue and reaudit is empty — you spawn an `Agent`:
       «Read the mapper skill (`/app/workspace/.claude/skills/mapper/SKILL.md`).
       mode: pick, N: <N × QUEUE_DEPTH>, project: <project name>.»
       Pass `subagent_type: "mapper"` **without the `model` parameter**.
@@ -187,7 +198,85 @@ the call argument and in env `PROJECT_NAME`.
    (CRITICAL). File it through steps 7–11 as usual. In `description.md`
    specify the IDs of all primitives used and describe the full attack path.
 
-   If no chains are found — record in `progress.md` and end the session.
+   If no chains are found — record in `progress.md`.
+
+   ### 3f. Final check — reaudit queue after deep dive / chain analysis
+
+   After working through 3d and/or 3e **re-read `reaudit-queue.md`**. If in it
+   entries remain — they may have appeared or been updated during the deep dive.
+   Generate the tasks **directly** (as in step 3a) and go to step 5.
+
+   **AUDIT COMPLETE** only if ALL three conditions are met simultaneously:
+   1. `targets.md` is empty
+   2. `reaudit-queue.md` is empty (no subsystems with conf < 9 and no findings
+      low-confidence)
+   3. Deep dive and chain analysis are done or yielded no new targets
+
+   If at least one is not satisfied — **don't end the session as AUDIT COMPLETE**,
+   instead take tasks from the non-empty queue.
+
+   **If AUDIT COMPLETE is confirmed — proceed to step 3g (hardening).**
+   Don't end the session — there is still budget, use it for hardening.
+
+   ### 3g. Hardening — intensified research after AUDIT COMPLETE
+
+   AUDIT COMPLETE means the baseline pass is finished. But the baseline pass
+   uses one set of sanitizers and techniques. Hardening extends the coverage
+   **with new tools and attack angles** for already-closed subsystems.
+
+   **Hardening tracker** — keep a table in `progress.md`:
+   ```
+   ## Hardening tracker
+   | Subsystem | ASAN | MSan | UBSan | TSan | Valgrind | AFL | Variants |
+   |---|---|---|---|---|---|---|---|
+   | regex-engine | ✓ sess.5 | — | — | — | — | — | — |
+   ```
+   Each session, pick subsystems that have unclosed cells.
+
+   **Target priority (take up to N per session):**
+
+   1. **Subsystems with findings** — recheck each finding with other
+      sanitizers. The finding was found by ASAN → re-check with MSan/UBSan/Valgrind.
+      Goal: find hidden defects nearby, raise severity.
+      ```bash
+      ls /app/findings/*/description.md | while read f; do
+        id=$(basename $(dirname "$f"))
+        sans=$(grep -oi 'ASAN\|MSan\|UBSan\|TSan\|Valgrind' "$f" | sort -u | tr '\n' ',')
+        echo "$id: covered=$sans"
+      done
+      ```
+
+   2. **Top subsystems by LOC without MSan/UBSan** — large subsystems,
+      ones investigated with ASAN only, re-fuzz with MSan (uninit reads) and UBSan
+      (integer overflow, shift UB, signed overflow).
+
+   3. **Concurrent subsystems without TSan** — threads, shared state, locks →
+      TSan build + stress.
+
+   4. **Re-fuzzing with another engine** — if the subsystem was fuzzed only
+      libFuzzer, try AFL style (permutations, bit-flip) or
+      structure-aware mutations.
+
+   5. **Variant analysis** — for each HIGH/MEDIUM finding check:
+      is there a similar pattern in neighboring functions of the same file?
+      ```bash
+      # Example: found OOB in func_a(), check func_b()/func_c() nearby
+      grep -n 'pattern_from_finding' /app/workspace/<project>/src/file.c
+      ```
+
+   **Task routing — via fuzz-worker with `mode: deep`:**
+   «Read the fuzz-worker skill. mode: deep. Subsystem: <name>.
+   Task: rebuild with <MSan|UBSan|TSan|Valgrind>, re-fuzz
+   the existing corpus from /app/workspace/subsystems/<name>/corpus/ +
+   new mutations, at least 30 min. Look for: <specific bug classes>.
+   The result goes in /app/workspace/subsystems/<name>/.»
+
+   **Result:** a new candidate → the normal path (steps 6–11).
+   Nothing new → mark the cell in the hardening tracker and take the next target.
+
+   **Don't get stuck in a loop.** If across 3 hardening sessions in a row not a single new
+   the candidate — write «HARDENING EXHAUSTED» in progress.md and end the session.
+   instance.py will stop the container when the budget is reached.
 
 4. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
    taken from the queue — the queue may have gone stale while the previous batches were being worked through.
