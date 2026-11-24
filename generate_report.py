@@ -131,12 +131,25 @@ def load_db_rejected(db_path: Path) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def load_db_pending(db_path: Path) -> list[dict]:
+    db = sqlite3.connect(str(db_path), timeout=5)
+    db.row_factory = sqlite3.Row
+    rows = db.execute(
+        """SELECT project, finding_id, subsystem, severity, conf_avg
+           FROM findings WHERE status='pending'
+           ORDER BY conf_avg DESC, project, finding_id"""
+    ).fetchall()
+    db.close()
+    return [dict(r) for r in rows]
+
+
 def load_db_data(db_path: Path) -> dict:
     return {
         "confidence": load_db_confidence(db_path),
         "audits": load_db_audits(db_path),
         "sessions": load_db_sessions(db_path),
         "rejected": load_db_rejected(db_path),
+        "pending": load_db_pending(db_path),
     }
 
 
@@ -458,6 +471,35 @@ def _render_rejected_section(rejected: list[dict]) -> str:
     )
 
 
+def _render_pending_section(pending: list[dict]) -> str:
+    if not pending:
+        return ""
+    n = len(pending)
+    cards = ""
+    for r in pending:
+        sev = r.get("severity") or "UNKNOWN"
+        badge_cls = SEVERITY_BADGE.get(sev, "sev-unknown")
+        conf = r.get("conf_avg") or 0
+        cards += (
+            f'<div class="card pending-card">'
+            f'<div class="card-header">'
+            f'<span class="badge {badge_cls}">{esc(sev)}</span>'
+            f'<span class="card-title">{esc(r.get("finding_id", "?"))}</span>'
+            f'<span class="card-meta">{esc(r.get("project", ""))}'
+            f' · conf {conf:.1f}</span>'
+            f'</div>'
+            f'<div class="pending-reason">Awaiting repro + skeptic verification</div>'
+            f'</div>'
+        )
+    return (
+        f'<div class="pending-section">'
+        f'<button class="filter-btn" onclick="togglePending()"'
+        f' id="pend-btn" data-label="Show {n} pending">Show {n} pending</button>'
+        f'<div class="pending-list" id="pend-list" style="display:none">{cards}</div>'
+        f'</div>'
+    )
+
+
 # ─── Full page ────────────────────────────────────────────────────────────────
 CSS = """
 :root {
@@ -574,6 +616,12 @@ h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: .5rem; }
 .health-ok { color: #27ae60; }
 .health-bad { color: #c0392b; }
 
+/* Pending */
+.pending-section { margin-top: 2rem; }
+.pending-list { margin-top: .75rem; display: flex; flex-direction: column; gap: .5rem; }
+.pending-card { opacity: .85; border-left: 3px solid #f1c40f; }
+.pending-reason { margin-top: .3rem; font-size: .8rem; color: #f1c40f; }
+
 /* Rejected */
 .rejected-section { margin-top: 2rem; }
 .rejected-list { margin-top: .75rem; display: flex; flex-direction: column; gap: .5rem; }
@@ -604,6 +652,17 @@ function filterByProject(proj, btn) {
     if (!meta) return;
     c.style.display = (proj === 'ALL' || meta.textContent.startsWith(proj)) ? '' : 'none';
   });
+}
+function togglePending() {
+  var el = document.getElementById('pend-list');
+  var btn = document.getElementById('pend-btn');
+  if (el.style.display === 'none') {
+    el.style.display = '';
+    btn.textContent = 'Hide pending';
+  } else {
+    el.style.display = 'none';
+    btn.textContent = btn.dataset.label;
+  }
 }
 function toggleRejected() {
   var el = document.getElementById('rej-list');
@@ -683,9 +742,11 @@ def render_html(findings: list[dict], stats: dict, db_data: dict | None = None) 
   <p>No findings yet.<br>Start the orchestrator and wait for Claude to find something.</p>
 </div>"""
 
-    # ── Rejected (if DB) ──
+    # ── Pending + Rejected (if DB) ──
+    pending_html = ""
     rejected_html = ""
     if db_data:
+        pending_html = _render_pending_section(db_data["pending"])
         rejected_html = _render_rejected_section(db_data["rejected"])
 
     return f"""<!DOCTYPE html>
@@ -709,6 +770,7 @@ def render_html(findings: list[dict], stats: dict, db_data: dict | None = None) 
     {health_html}
     <div class="filters">{sev_btns}</div>
     {cards_html}
+    {pending_html}
     {rejected_html}
   </main>
 </div>

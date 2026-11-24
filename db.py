@@ -799,10 +799,13 @@ def _candidate_finding_id(project: str, dir_name: str) -> str:
 def sync_candidates(db: sqlite3.Connection, project: str,
                     candidates_dir: Path,
                     log_dir: Path | None = None) -> int:
-    """Syncs candidates (rejected by the skeptic) into findings with status rejected.
+    """Syncs candidates into findings.
 
-    Skips empty directories (mkdir without description.md) and candidates
-    already present in findings as confirmed.
+    Status: rejected if the skeptic explicitly rejected (REJECTED in the log),
+    pending if the candidate has not yet gone through the full pipeline (classifier block,
+    an interrupted session, no skeptic). Skips empty directories
+    (mkdir without description.md) and candidates already present in findings
+    as confirmed.
     """
     if not candidates_dir.exists():
         return 0
@@ -828,6 +831,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
         conf = {c: info.get(c, 0) for c in CONF_COLUMNS}
         conf_avg = _weighted_avg(conf)
         reason = rejections.get(subsystem)
+        cand_status = "rejected" if reason else "pending"
 
         finding_id = _candidate_finding_id(project, subsystem)
 
@@ -847,7 +851,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
         )
         if cur.fetchone():
             db.execute(
-                "DELETE FROM findings WHERE project=? AND finding_id=? AND status='rejected'",
+                "DELETE FROM findings WHERE project=? AND finding_id=? AND status IN ('rejected','pending')",
                 (project, finding_id),
             )
             continue
@@ -868,7 +872,11 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                     conf_guards=?, conf_trust=?, conf_deployability=?,
                     conf_repro=?, conf_evidence=?,
                     conf_novelty=?, conf_severity=?,
-                    conf_avg=?, updated_at=?
+                    conf_avg=?,
+                    status=CASE WHEN ?='rejected' THEN 'rejected'
+                                WHEN status='rejected' THEN 'rejected'
+                                ELSE ? END,
+                    updated_at=?
                   WHERE project=? AND finding_id=?""",
                 (sev, info.get("bug_type"), info.get("title"),
                  info.get("commit_hash"), info.get("file_path"), reason,
@@ -877,7 +885,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                  conf["conf_guards"], conf["conf_trust"], conf["conf_deployability"],
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
-                 conf_avg, now,
+                 conf_avg, cand_status, cand_status, now,
                  project, finding_id),
             )
         else:
@@ -907,7 +915,7 @@ def sync_candidates(db: sqlite3.Connection, project: str,
                  conf["conf_guards"], conf["conf_trust"], conf["conf_deployability"],
                  conf["conf_repro"], conf["conf_evidence"],
                  conf["conf_novelty"], conf["conf_severity"],
-                 conf_avg, "rejected", reason, found_at, now),
+                 conf_avg, cand_status, reason, found_at, now),
             )
             added += 1
 

@@ -45,6 +45,16 @@ the call argument and in env `PROJECT_NAME`.
      grep -L 'conf_trust:' "$d" 2>/dev/null
    done
    ```
+   **Including classifier-blocked candidates** — check:
+   ```
+   grep -rl 'classifier_blocked: true' /app/workspace/candidates/*/description.md 2>/dev/null
+   ```
+   Classifier-blocked candidates are findings where the worker could not complete
+   because of the safety classifier. The bug is **not disproven** — the worker simply couldn't
+   reach ASAN/repro. Such candidates **MUST** go through the full
+   pipeline: repro-worker → skeptic. The skeptic decides confirmed/rejected
+   on the merits, not on the fact of being blocked.
+
    If there are such ones — **first run them through repro (if there is no repro.sh) and
    skeptic**, before taking new targets from the queue. This is cheaper than
    launch a new worker: the candidate is already ready, only verification is needed.
@@ -319,6 +329,12 @@ the call argument and in env `PROJECT_NAME`.
 
 6. **You collect candidates** from the `Agent` returns.
 
+   **Classifier-blocked workers:** if a worker returned with «classifier blocked»
+   or «INTERRUPTED», but left `candidates/<subsystem>/description.md` —
+   **the candidate is not discarded**. Include it in the list for steps 7–10. The worker
+   couldn't reproduce — that's the repro-worker's job. The bug is not disproven until
+   the skeptic says REJECTED on the merits (code, guards, trust).
+
 7. **Reproduction — by a SEPARATE repro-worker.**
    For each candidate (with description.md) you spawn an `Agent` with the instruction:
    «Read the repro-worker skill (`/app/workspace/.claude/skills/repro-worker/SKILL.md`)
@@ -372,6 +388,10 @@ the call argument and in env `PROJECT_NAME`.
       This is NOT CLOSED: code audit without fuzzing is an incomplete audit. INTERRUPTED
       means the mapper will suggest the subsystem again upon recovery
       environment. Don't mark CLOSED just because the code review is done.
+    - **Classifier block + a candidate exists** → `INTERRUPTED — session N, reason:
+      classifier, candidate handed to repro+skeptic`. The subsystem status —
+      INTERRUPTED, but the candidate goes through the full pipeline (steps 7–11).
+      **NEVER discard a candidate just because of a classifier block.**
     - Interrupted for another reason → `INTERRUPTED — session N`
     **Do not spawn an Agent for this** — it's a simple text replacement.
 

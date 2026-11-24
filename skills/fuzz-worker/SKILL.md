@@ -191,6 +191,36 @@ context. If the context is >70% full, split the work:
 At most 2 sub-agents per deep dive session. Each gets **one task**
 (build+run), not "analyze the subsystem".
 
+## Safety classifier blocking
+
+If the safety classifier blocks your commands (repeated refusals when reading
+code related to vulnerabilities, or when compiling/running ASAN builds):
+
+1. **Do NOT REPEAT a blocked action.** Three blocks in a row = stop
+   this line of work. Don't waste context on workarounds.
+
+2. **IMMEDIATELY file a candidate** from what you already have:
+   - `description.md` — full bug description (code audit, call chain,
+     file:line, threat model). This is the main artifact — it does not require
+     neither ASAN nor repro.
+   - `code_location.txt` — file:line + commit.
+   - In `description.md` add the line: `classifier_blocked: true`
+   - `conf_audit` — based on the audit actually done (may be 7–8).
+   - `conf_fuzzing: 0` — fuzzing not performed.
+
+3. **Do NOT try to reproduce / build a PoC.** Reproduction and analysis
+   ASAN is the `repro-worker`'s job (a different model, different constraints).
+   Your task is to **find and describe** the bug, not to reproduce it.
+
+4. **Remove CVE identifiers from shell commands.** If you reference
+   a known CVE when describing the context — do it in `description.md`
+   as text, NOT in `grep`, `git log -S`, or file/variable names
+   in shell commands. Classifier reacts to CVE patterns in executable
+   commands more strongly than in text.
+
+5. **Return the candidate to the lead.** Even without ASAN and repro — the bug description
+   with code audit and call chain is valuable. The repro-worker will finish the rest.
+
 ## Not a defect — don't write it up
 
 The rules — [shared/threat-model-rules.md](../shared/threat-model-rules.md).

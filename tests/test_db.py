@@ -346,7 +346,7 @@ class TestSyncCandidates:
         assert research_db.sync_candidates(db, "systemd", cand) == 1
         assert db.execute(
             "SELECT status FROM findings WHERE finding_id='IMPORTD-CAND'"
-        ).fetchone()["status"] == "rejected"
+        ).fetchone()["status"] == "pending"
 
         findings = tmp_path / "findings"
         (findings / "IMPORTD-001").mkdir(parents=True)
@@ -356,6 +356,61 @@ class TestSyncCandidates:
         research_db.sync_candidates(db, "systemd", cand)
         assert db.execute(
             "SELECT id FROM findings WHERE finding_id='IMPORTD-CAND'").fetchone() is None
+        db.close()
+
+    def test_explicit_rejection_sets_rejected(self, tmp_path):
+        db = research_db.open_db(tmp_path / "t.db")
+        cand = tmp_path / "candidates"
+        self._candidate(cand, "systemd-importd", "Severity: LOW\n\n# importd\n")
+
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        (log_dir / "001_session.log").write_text(
+            "candidates/systemd-importd/description.md\n"
+            "REJECTED: guard already catches this case\n"
+        )
+
+        assert research_db.sync_candidates(db, "systemd", cand, log_dir) == 1
+        row = db.execute(
+            "SELECT status, rejection_reason FROM findings WHERE finding_id='IMPORTD-CAND'"
+        ).fetchone()
+        assert row["status"] == "rejected"
+        assert "guard" in row["rejection_reason"]
+        db.close()
+
+    def test_no_rejection_sets_pending(self, tmp_path):
+        db = research_db.open_db(tmp_path / "t.db")
+        cand = tmp_path / "candidates"
+        self._candidate(cand, "systemd-importd", "Severity: LOW\n\n# importd\n")
+
+        assert research_db.sync_candidates(db, "systemd", cand) == 1
+        row = db.execute(
+            "SELECT status, rejection_reason FROM findings WHERE finding_id='IMPORTD-CAND'"
+        ).fetchone()
+        assert row["status"] == "pending"
+        assert row["rejection_reason"] is None
+        db.close()
+
+    def test_pending_escalates_to_rejected(self, tmp_path):
+        db = research_db.open_db(tmp_path / "t.db")
+        cand = tmp_path / "candidates"
+        self._candidate(cand, "systemd-importd", "Severity: LOW\n\n# importd\n")
+
+        research_db.sync_candidates(db, "systemd", cand)
+        assert db.execute(
+            "SELECT status FROM findings WHERE finding_id='IMPORTD-CAND'"
+        ).fetchone()["status"] == "pending"
+
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        (log_dir / "002_session.log").write_text(
+            "candidates/systemd-importd/description.md\n"
+            "REJECTED: not a real bug\n"
+        )
+        research_db.sync_candidates(db, "systemd", cand, log_dir)
+        assert db.execute(
+            "SELECT status FROM findings WHERE finding_id='IMPORTD-CAND'"
+        ).fetchone()["status"] == "rejected"
         db.close()
 
     def test_symlink_escape_skipped(self, tmp_path):
