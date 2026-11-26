@@ -216,14 +216,25 @@ the call argument and in env `PROJECT_NAME`.
    entries remain — they may have appeared or been updated during the deep dive.
    Generate the tasks **directly** (as in step 3a) and go to step 5.
 
-   **AUDIT COMPLETE** only if ALL three conditions are met simultaneously:
+   **AUDIT COMPLETE** only if ALL four conditions are met simultaneously:
    1. `targets.md` is empty
    2. `reaudit-queue.md` is empty (no subsystems with conf < 9 and no findings
       low-confidence)
    3. Deep dive and chain analysis are done or yielded no new targets
+   4. **No subsystems with conf_fuzzing ≤ 5** in `security-policy.md` — check:
+      ```bash
+      grep -A2 'conf_fuzzing' /app/workspace/security-policy.md | grep -E '[0-5]$'
+      ```
+      If there is at least one subsystem with conf_fuzzing ≤ 5, it **was not
+      fully fuzzed** — this is NOT an empty queue, but unfinished work.
+      Generate a `mode: deep` task for it and go to step 5.
 
-   If at least one is not satisfied — **don't end the session as AUDIT COMPLETE**,
-   instead take tasks from the non-empty queue.
+   **Do NOT remove entries from the reaudit-queue** just because previous attempts
+   were blocked by the classifier or produced no crashes. The entry is removed ONLY when
+   conf_audit ≥ 9 AND conf_fuzzing ≥ 6 for this subsystem.
+
+   If at least one condition is not satisfied — **don't end the session as AUDIT
+   COMPLETE**, instead take tasks from the non-empty queue or under-fuzzed subsystems.
 
    **If AUDIT COMPLETE is confirmed — proceed to step 3g (hardening).**
    Don't end the session — there is still budget, use it for hardening.
@@ -284,9 +295,15 @@ the call argument and in env `PROJECT_NAME`.
    **Result:** a new candidate → the normal path (steps 6–11).
    Nothing new → mark the cell in the hardening tracker and take the next target.
 
-   **Don't get stuck in a loop.** If across 3 hardening sessions in a row not a single new
+   **Don't get stuck in a loop.** If across 5 hardening sessions in a row not a single new
    the candidate — write «HARDENING EXHAUSTED» in progress.md and end the session.
    instance.py will stop the container when the budget is reached.
+
+   **Before HARDENING EXHAUSTED** — a final check: are there subsystems with
+   conf_fuzzing ≤ 5? If so — this is not exhaustion but skipped work.
+   Generate `mode: deep` tasks for these subsystems and continue.
+   HARDENING EXHAUSTED is allowed ONLY when all subsystems have
+   conf_fuzzing ≥ 6 or explicitly marked `classifier_blocked`.
 
 4. **You check assignments before handing them out.** This applies both to the mapper's fresh assignments and
    taken from the queue — the queue may have gone stale while the previous batches were being worked through.

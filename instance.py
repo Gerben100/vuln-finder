@@ -765,6 +765,63 @@ def _sigterm_handler(signum, frame):
 
 _RESEARCH_START_FILE = LOGS_DIR / ".research_started"
 _REAUDIT_TRACKING = WORKSPACE_DIR / PROJECT / ".reaudit_tracking.json"
+_AUDIT_COMPLETE_OVERRIDES = 0
+
+
+def _check_underfuzzed_subsystems() -> list[tuple[str, int]]:
+    """Parse security-policy.md for subsystems with conf_fuzzing <= 5."""
+    policy = WORKSPACE_DIR / PROJECT / "security-policy.md"
+    if not policy.exists():
+        return []
+    result = []
+    current_sub = None
+    try:
+        for line in policy.read_text(errors="replace").splitlines():
+            m = re.match(r'^####\s+(.+)', line)
+            if m:
+                current_sub = m.group(1).strip()
+                continue
+            if current_sub and re.search(r'conf_fuzzing', line, re.IGNORECASE):
+                m2 = re.search(r'(\d+)', line)
+                if m2:
+                    score = int(m2.group(1))
+                    if score <= 5:
+                        result.append((current_sub, score))
+                    current_sub = None
+    except OSError:
+        pass
+    return result
+
+
+def _override_audit_complete(underfuzzed: list[tuple[str, int]]) -> None:
+    """Reset AUDIT COMPLETE/HARDENING EXHAUSTED in progress.md and populate
+    targets.md with underfuzzed subsystems so the next session picks them up."""
+    global _AUDIT_COMPLETE_OVERRIDES
+    _AUDIT_COMPLETE_OVERRIDES += 1
+    progress = WORKSPACE_DIR / PROJECT / "progress.md"
+    targets = WORKSPACE_DIR / PROJECT / "targets.md"
+    if progress.exists():
+        try:
+            text = progress.read_text(errors="replace")
+            text = re.sub(r'(?i).*HARDENING EXHAUSTED.*\n?', '', text)
+            text = re.sub(r'(?i).*AUDIT COMPLETE.*\n?', '', text)
+            text += (f"\n---\n\n## Operator override #{_AUDIT_COMPLETE_OVERRIDES} "
+                     f"(instance.py, {datetime.now().isoformat()})\n\n"
+                     f"AUDIT COMPLETE rejected: {len(underfuzzed)} subsystems with "
+                     f"conf_fuzzing <= 5. Deep dive required.\n\n")
+            progress.write_text(text)
+        except OSError:
+            pass
+    try:
+        lines = ["# Target queue (targets)\n",
+                 "\n## Deep dive — underfuzzed subsystems (auto-generated)\n\n"]
+        for name, score in sorted(underfuzzed, key=lambda x: x[1]):
+            lines.append(f"- {name} (conf_fuzzing={score})\n")
+        targets.write_text("".join(lines))
+    except OSError:
+        pass
+    print(f"[*] AUDIT COMPLETE override #{_AUDIT_COMPLETE_OVERRIDES}: "
+          f"{len(underfuzzed)} underfuzzed subsystems → targets.md", flush=True)
 
 
 def _research_start() -> float:
@@ -856,6 +913,11 @@ def _fuzz_loop() -> None:
                     print("[*] AUTH fail → credentials refreshed from bind-mount", flush=True)
                 except OSError as e:
                     print(f"[!] AUTH fail → credential refresh failed: {e}", flush=True)
+            if "audit complete" in info["marker_line"].lower():
+                underfuzzed = _check_underfuzzed_subsystems()
+                if underfuzzed:
+                    _override_audit_complete(underfuzzed)
+                    consecutive_fail = 0
         else:
             consecutive_fail = 0
 
