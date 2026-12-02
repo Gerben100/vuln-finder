@@ -39,7 +39,8 @@ the call argument and in env `PROJECT_NAME`.
 2. **Finishing incomplete candidates** (higher priority than new targets).
    Check `candidates/` — whether there are directories with `description.md` that
    There are NO skeptic scores (`conf_format`, `conf_code_review`, `conf_guards`,
-   `conf_trust`, `conf_novelty`, `conf_severity` — all zeros or absent).
+   `conf_trust`, `conf_deployability`, `conf_novelty`, `conf_severity` — all
+   zeros or are absent).
    ```
    for d in /app/workspace/candidates/*/description.md; do
      grep -L 'conf_trust:' "$d" 2>/dev/null
@@ -282,7 +283,7 @@ the call argument and in env `PROJECT_NAME`.
       is there a similar pattern in neighboring functions of the same file?
       ```bash
       # Example: found OOB in func_a(), check func_b()/func_c() nearby
-      grep -n 'pattern_from_finding' /app/workspace/<project>/src/file.c
+      grep -n 'pattern_from_finding' <path-to-sources>/file.c
       ```
 
    **Task routing — via fuzz-worker with `mode: deep`:**
@@ -386,12 +387,12 @@ the call argument and in env `PROJECT_NAME`.
    In `description.md`: replace all `/app/workspace/...` paths with portable ones
    descriptions (e.g. `build-asan/systemd-tmpfiles`, `subsystems/<name>/`).
    The finding is read outside the container — absolute container paths are useless.
-   In the finding's `description.md` there must be all 10 scores: the worker's (conf_audit,
+   In the finding's `description.md` there must be all 11 scores: the worker's (conf_audit,
    conf_fuzzing), the repro-worker's (conf_repro, conf_evidence) and the skeptic's
-   (conf_format, conf_code_review, conf_guards, conf_trust, conf_novelty,
-   conf_severity).
+   (conf_format, conf_code_review, conf_guards, conf_trust, conf_deployability,
+   conf_novelty, conf_severity).
    The skeptic rechecks conf_repro and conf_evidence and overwrites the scores
-   of the repro-worker — format: `conf_repro: 5→8`. There are exactly 10 stages: repro and evidence
+   of the repro-worker — format: `conf_repro: 5→8`. There are exactly 11 stages: repro and evidence
    shared, don't count them twice.
    If scores are missing — fill them in from the agents' responses. REJECTED reasons — in `progress.md`.
 
@@ -431,7 +432,7 @@ the project — the repro/PoC will be a stub, not a confirmation.
 
 - **`/memory`** — cross-session lessons.
 
-**confidence by stage** (1–10): the finding's `description.md` must contain all 10 scores
+**confidence by stage** (1–10): the finding's `description.md` must contain all 11 scores
 from the worker, repro-worker and skeptic. Scale details — in the `fuzz-worker`,
 `repro-worker` and `skeptic`.
 
