@@ -12,8 +12,8 @@ v0.2.1
 ┌────────────────────── INPUT DATA · set by a human ───────────────────────────┐
 │ ▣ list ........... what to audit + parallelism   active:qemu:4  (name[:N])   │
 │ ▣ deps/<project> . project build packages                (one file per projec│
-│ ▣ skills/ ........ methodology: fuzz-lead / fuzz-worker / mapper / skeptic   │
-│ ▣ skills/shared/threat-model-rules.md  — shared threat-model rules (ro)      │
+│ ▣ skills/ ... methodology: fuzz-lead/mapper/fuzz-worker/repro-worker/skeptic │
+│ ▣ skills/shared/*.md — threat-model-rules + report-format (shared, ro)       │
 │ ▣ config.env ..... knobs: models, timeouts, limits          (→ env in cont.) │
 │ ▣ ~/.claude/ ..... Claude subscription (.credentials.json)          — mount r│
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -40,12 +40,13 @@ v0.2.1
 │        • no container → podman run -d  +  Quadlet .container                 │
 │          env: PROJECT_NAME · SUBSYSTEM_PARALLELISM=N · CONTEXT_WINDOW · …    │
 │          env (per-role models): _WORKER / _REPRO / _MAPPER / _SKEPTIC        │
-│   3. sync_db() → research.db (findings + sessions + reaudit-queue)           │
-│   4. report_findings() + report_session_health()   → to the log              │
+│   3. report_findings() + report_session_health()   → to the log              │
+│   4. sync_db() → research.db (findings + candidates + sessions + audits)     │
 │   5. generate_report.py  →   ▣ report.html                                   │
+│   • alerts.py → webhook (ALERT_WEBHOOK_URL): new_finding_high, *_fail        │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Quadlet ~/.config/containers/systemd/cfuzz-<p>.container:                    │
-│   Restart=no · Memory=Ng · CPUQuota=N% · PidsLimit=N · Tmpfs /tmp            │
+│   Restart=no · Memory=Ng · CPUQuota=(CPUS×100)% · PidsLimit=-1 · Tmpfs /tmp  │
 │   ⚠ no [Install]/WantedBy section → on boot it does NOT start by itself      │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        │                                        
@@ -57,7 +58,7 @@ v0.2.1
                                        │                                        
                                        ▼                                        
 ╔═══════════════════════ CONTAINER · example cfuzz-qemu ═══════════════════════╗
-║ LIMITS: no-new-privileges · pids unlimited · mem 50G · cpus 10 · network=host║
+║ LIMITS: setpriv→uid1000 · pids unlimited · mem 50G · cpus 10 · network=host  ║
 ║         tmpfs /tmp (noexec,nosuid,2560m)   — /tmp is lost on restart         ║
 ╟──────────────────────────────────────────────────────────────────────────────╢
 ║ ① ▶ entrypoint.sh  (root)                                                    ║
@@ -110,10 +111,10 @@ v0.2.1
 ║      The lead files CONFIRMED candidates into /app/findings/<SHORT_ID>/      ║
 ╟──────────────────────────────────────────────────────────────────────────────╢
 ║ observability:                                                               ║
-║   • _session_tailer → log/<ts>_session.log                                   ║
+║   • _session_tailer → log/<ts>_session<NNN>.log                              ║
 ║       lead + [mapper] + [worker N] + [repro N] + [skeptic N]                 ║
 ║   • ctx-metrics: context per-role (lead/worker/repro/mapper/skeptic)         ║
-║       once per CONTEXT_METRIC_INTERVAL (h) → block in progress.md            ║
+║       once per CONTEXT_METRIC_INTERVAL (sec) → block in progress.md          ║
 ║       final metrics → [ctx-metrics] block at the end of session.log          ║
 ║   • session_health.log: outcome/dur/rc/cause — one line per session          ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -158,7 +159,7 @@ v0.2.1
 │   ▣ sessions ........ ctx-metrics per-role (5 roles), exit_code, duration    │
 │   ▣ audits .......... subsystem audit result (conf_audit/fuzzing)            │
 │                                                                              │
-│ reaudit-queue: conf_avg ≤ 5 or a stage ≤ 3 → reaudit-queue.md in workspace  │
+│ reaudit-queue: findings (conf_avg≤5 / stage≤3) + subsystems (conf_audit<9)   │
 │   mapper reads the queue and prioritizes reaudit before new targets          │
 └──────────────────────────────────────────────────────────────────────────────┘
 
@@ -212,7 +213,7 @@ v0.2.1
 ┌─────────────────────────────── LIFECYCLE ────────────────────────────────────┐
 │ t=0  build → containers → [session = subsystem batch] → pause → next → …     │
 │                                                                              │
-│ one session: mapper(pick) → workers(N) → skeptic → lead(update) → progress   │
+│ one session: mapper → workers(N) → repro-worker → skeptic → lead → progress  │
 │                                                                              │
 │ continuity between sessions:                                                 │
 │   progress.md · security-policy.md · targets.md · subsystems/<s>.md          │
@@ -255,8 +256,8 @@ v0.2.1
 │                                                                              │
 │ Modules covered: db.py, orchestrator.py, generate_report.py,                 │
 │   instance.py (classify_cause, build_prompt, ctx_total, detect_role),        │
-│   severity.py                                                                │
-│ Invariant: defaults in code == config.env (TestConfigDefaultsAreSynced)      │
+│   severity.py, alerts.py                                                     │
+│ Invariant: defaults in code == config.env, except KNOWN_DIVERGED (fallback)  │
 │                                                                              │
 │ Run: python3 -m pytest tests/ -v                                             │
 └──────────────────────────────────────────────────────────────────────────────┘
