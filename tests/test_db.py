@@ -720,5 +720,5 @@ class TestMigrationToV13:
         assert "duplicate_of" in cols
         assert db.execute(
             "SELECT value FROM meta WHERE key='schema_version'"
-        ).fetchone()["value"] == "13"
+        ).fetchone()["value"] == str(research_db.SCHEMA_VERSION)
         db.close()
