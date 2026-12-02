@@ -181,10 +181,12 @@ The apprentice's files are already there:
    | 9 | Deterministic, minimal input | Confirmed the root cause in the code |
    | 10 | Automated check | 100% confident in correctness |
 
-10. **External report draft (if conf_deployability ≥ 5).**
+10. **External report draft (preliminary).**
     Read [shared/report-format.md](../shared/report-format.md) and generate
     `report-draft.txt` in the candidate's folder. This is a draft email for security@project.
     The format is free-form, not a template. At most 30 lines without PoC code.
+    `conf_deployability` (whether the finding is fit to send to maintainers) is set by
+    the skeptic later — at this step there is none yet, so always make the draft.
 
 ## Output
 

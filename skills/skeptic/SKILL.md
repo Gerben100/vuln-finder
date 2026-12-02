@@ -141,12 +141,12 @@ but is not sent to maintainers.
    - Logic: an observable effect (a file appeared in the wrong place, a thread hung, memory
      grew, response received/not received)
 5. **If the repro does not work — call the repro-worker to fix it.**
-   Spawn an `Agent` with the instruction: «Read the repro-worker skill
-   (`/app/workspace/.claude/skills/repro-worker/SKILL.md`). Fix
-   repro.sh/poc.sh for the candidate in `/app/workspace/candidates/<subsystem>/`.
-   Problem: <describe exactly what broke — build error, no crash, wrong
-   path, etc.>»
-   If `$CLAUDE_MODEL_REPRO` is non-empty — pass the `model` parameter to Agent.
+   Call `Agent` with `subagent_type: "repro-worker"` **without** the `model` parameter
+   (the model `$CLAUDE_MODEL_REPRO` is set in the agent definition via `--agents`;
+   the full ID cannot be passed to `model` — the Agent tool accepts only aliases
+   `opus`/`sonnet`/`haiku`/`fable`). Instruction: «Fix repro.sh/poc.sh for
+   the candidate in `/app/workspace/candidates/<subsystem>/`. Problem: <describe what
+   exactly broke — build error, no crash, wrong path, etc.>»
    After the repro-worker returns — **rerun the repro from scratch** (items 1–4).
    If after fixing it still doesn't reproduce → **conf_repro: 1–2**.
 6. **Check self-containment and the absence of rigged tests.** Run:
