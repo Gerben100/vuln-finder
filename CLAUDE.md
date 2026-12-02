@@ -75,7 +75,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
 
 All parameters live in `config.env` (sourced by `start.sh`). Override at launch: `CONTEXT_WINDOW=200000 ./start.sh`.
 
-To add a new parameter: add one line to `config.env` + one line to `CONTAINER_ENV` dict in `orchestrator.py`.
+To add a new parameter: add one line to `config.env`. A *container-side* knob (read by `instance.py`) also needs one line in the `CONTAINER_ENV` dict in `orchestrator.py` so it is passed into the container; keep the `CONTAINER_ENV` fallback default in sync with `config.env`. A *host-side* knob (used only by the orchestrator, e.g. `MEMORY_GB`, `CPUS`, `SYNC_INTERVAL`) is read directly via `os.environ` and must not go in `CONTAINER_ENV`.
 
 **Note:** `CONTEXT_WINDOW` defaults to 1000000 (synced between `config.env` and `instance.py`). When running via `start.sh`, `config.env` value takes precedence. The `instance.py` default only applies when env is not set (e.g., manual container runs).
 

@@ -29,7 +29,7 @@ WORKSPACE_DIR = BASE_DIR / "workspace"
 IMAGE = os.environ.get("IMAGE", "localhost/claude-fuzz:latest")
 SYNC_INTERVAL = int(os.environ.get("SYNC_INTERVAL", "600"))   # cycle period, sec
 CONTAINER_PREFIX = "cfuzz"
-MEMORY_GB = int(os.environ.get("MEMORY_GB", "20"))  # container memory limit, GB
+MEMORY_GB = int(os.environ.get("MEMORY_GB", "50"))  # container memory limit, GB
 CPUS = int(os.environ.get("CPUS", "10"))            # container CPU limit, cores
 TMPFS_SIZE_MB = int(os.environ.get("TMPFS_SIZE_MB", "2560")) # tmpfs on /tmp, MB
 ENABLE_QUADLET = os.environ.get("ENABLE_QUADLET", "auto")
@@ -43,15 +43,15 @@ CONTAINER_ENV = {
     "CONTEXT_METRIC_INTERVAL": os.environ.get("CONTEXT_METRIC_INTERVAL", "3600"),
     "CONTEXT_WINDOW":          os.environ.get("CONTEXT_WINDOW", "1000000"),
     "SESSION_HOURS":           os.environ.get("SESSION_HOURS", "8"),
-    "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", "30"),
+    "RESEARCH_HOURS":          os.environ.get("RESEARCH_HOURS", ""),
     "REAUDIT_HOURS":           os.environ.get("REAUDIT_HOURS", "1"),
     "RESTART_PAUSE":           os.environ.get("RESTART_PAUSE", "60"),
     "MAPPER_QUEUE_DEPTH":      os.environ.get("MAPPER_QUEUE_DEPTH", "3"),
     "BG_WAIT_CEILING_MS":      os.environ.get("BG_WAIT_CEILING_MS", ""),
     "CLAUDE_MODEL":            os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6"),
-    "CLAUDE_MODEL_WORKER":     os.environ.get("CLAUDE_MODEL_WORKER", "claude-opus-5"),
+    "CLAUDE_MODEL_WORKER":     os.environ.get("CLAUDE_MODEL_WORKER", "opus"),
     "CLAUDE_MODEL_REPRO":      os.environ.get("CLAUDE_MODEL_REPRO", "claude-opus-4-6"),
-    "CLAUDE_MODEL_MAPPER":     os.environ.get("CLAUDE_MODEL_MAPPER", "claude-opus-5"),
+    "CLAUDE_MODEL_MAPPER":     os.environ.get("CLAUDE_MODEL_MAPPER", "claude-opus-4-6"),
     "CLAUDE_MODEL_SKEPTIC":    os.environ.get("CLAUDE_MODEL_SKEPTIC", "claude-opus-4-6"),
     "CLAUDE_MODE":             os.environ.get("CLAUDE_MODE", "fuzz"),
     "CLAUDE_PROXY":            os.environ.get("CLAUDE_PROXY", ""),
