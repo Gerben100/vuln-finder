@@ -60,7 +60,7 @@ orchestrator.py [host, every SYNC_INTERVAL seconds]
 
 **Container side:** `instance.py` runs Claude sessions in a loop with backoff. Each session invokes the `/fuzz-lead` skill which spawns sub-agents. The session tailer labels each sub-agent by role (`_detect_role`: mapper / worker / repro / skeptic) — the label drives both the log prefix and the per-role context columns in `sessions`.
 
-**Skills** (in `skills/`, mounted read-only): define agent methodology as slash commands. Five roles: `fuzz-lead` (coordinator), `mapper` (attack surface manager, `mode: pick`), `fuzz-worker` (auditor), `repro-worker` (writes repro.sh/poc.sh, runs it clean), `skeptic` (adversarial verifier).
+**Skills** (in `skills/`, mounted read-only): define agent methodology as slash commands. Five pipeline roles orchestrated by the lead: `fuzz-lead` (coordinator), `mapper` (attack surface manager, `mode: pick`), `fuzz-worker` (auditor), `repro-worker` (writes repro.sh/poc.sh, runs it clean), `skeptic` (adversarial verifier). A sixth skill, `report-draft`, is standalone (not invoked by `fuzz-lead`) — run manually to draft a maintainer report (`upstream-report.md`) from a finding directory. `skills/shared/` is not a role: it holds reference docs (`report-format.md`, `threat-model-rules.md`) shared by the others.
 
 ## Key Design Decisions
 
@@ -85,11 +85,11 @@ Build dependencies per project: `deps/<project>` (plain text, one package per li
 
 ## Confidence System
 
-11 stages scored 1–10: `fuzz-worker` sets `conf_audit`/`conf_fuzzing`, `repro-worker` sets `conf_repro`/`conf_evidence`, `skeptic` sets the remaining seven (including `conf_deployability`) and re-scores repro/evidence (format: `conf_repro: 5→8`) — repro and evidence are shared, so the total is 11 distinct stages, not 13. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical), `conf_deployability` weight 1.3. Any *essential* stage ≤ 2 → REJECTED regardless of average; `conf_format` and `conf_deployability` are not essential — format is fixed by the skeptic, deployability determines `report: true/false` (whether to send to maintainers).
+11 stages scored 1–10: `fuzz-worker` sets `conf_audit`/`conf_fuzzing`, `repro-worker` sets `conf_repro`/`conf_evidence`, `skeptic` sets the remaining seven (including `conf_deployability`) and re-scores repro/evidence (format: `conf_repro: 5→8`) — repro and evidence are shared, so the total is 11 distinct stages, not 13. Weighted average (`db.py:STAGE_WEIGHTS`): `conf_guards`, `conf_trust`, `conf_repro` have weight 1.5 (most critical), `conf_deployability` weight 1.3. The skeptic rejects a candidate outright if any *essential* stage is ≤ 2, regardless of average; `conf_format` and `conf_deployability` are not essential — format is fixed by the skeptic, deployability determines `report: true/false` (whether to send to maintainers). This threshold is applied by the skeptic skill (`skills/skeptic/SKILL.md`), not by `db.py`: `db.py` only records the skeptic's `REJECTED:` verdict parsed from the session log and never computes a confidence cutoff itself.
 
 ## Session Health
 
-`instance.py` classifies outcomes: TIMEOUT (normal full session), OK (clean exit), SHORT_FAIL (under `MIN_HEALTHY_SECS`), ERROR. Exponential backoff after `BACKOFF_AFTER` consecutive short failures.
+`instance.py` classifies outcomes: TIMEOUT (normal full session), OK (clean exit), SHORT_FAIL (under `MIN_HEALTHY_SECS`), ERROR. Exponential backoff after `BACKOFF_AFTER` consecutive failures (the counter advances on SHORT_FAIL or ERROR, not only short failures).
 
 ## Runtime File Layout
 
