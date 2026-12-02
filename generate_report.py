@@ -66,6 +66,7 @@ CONF_STAGES = [
     ("conf_audit", "AUD"), ("conf_fuzzing", "FUZ"),
     ("conf_format", "FMT"), ("conf_code_review", "REV"),
     ("conf_guards", "GRD"), ("conf_trust", "TRU"),
+    ("conf_deployability", "DEP"),
     ("conf_repro", "RPR"), ("conf_evidence", "EVI"),
     ("conf_novelty", "NOV"), ("conf_severity", "SEV"),
 ]
@@ -81,8 +82,8 @@ def load_db_confidence(db_path: Path) -> dict[str, dict]:
     rows = db.execute(
         f"""SELECT project, finding_id,
                conf_audit, conf_fuzzing, conf_format, conf_code_review,
-               conf_guards, conf_trust, conf_repro, conf_evidence,
-               conf_novelty, conf_severity, conf_avg{dup_col}
+               conf_guards, conf_trust, conf_deployability, conf_repro,
+               conf_evidence, conf_novelty, conf_severity, conf_avg{dup_col}
            FROM findings WHERE status='confirmed'"""
     ).fetchall()
     db.close()
