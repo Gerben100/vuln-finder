@@ -764,13 +764,13 @@ def _sigterm_handler(signum, frame):
 
 
 _RESEARCH_START_FILE = LOGS_DIR / ".research_started"
-_REAUDIT_TRACKING = WORKSPACE_DIR / PROJECT / ".reaudit_tracking.json"
+_REAUDIT_TRACKING = WORKSPACE_DIR / ".reaudit_tracking.json"
 _AUDIT_COMPLETE_OVERRIDES = 0
 
 
 def _check_underfuzzed_subsystems() -> list[tuple[str, int]]:
     """Parse security-policy.md for subsystems with conf_fuzzing <= 5."""
-    policy = WORKSPACE_DIR / PROJECT / "security-policy.md"
+    policy = WORKSPACE_DIR / "security-policy.md"
     if not policy.exists():
         return []
     result = []
@@ -798,8 +798,8 @@ def _override_audit_complete(underfuzzed: list[tuple[str, int]]) -> None:
     targets.md with underfuzzed subsystems so the next session picks them up."""
     global _AUDIT_COMPLETE_OVERRIDES
     _AUDIT_COMPLETE_OVERRIDES += 1
-    progress = WORKSPACE_DIR / PROJECT / "progress.md"
-    targets = WORKSPACE_DIR / PROJECT / "targets.md"
+    progress = WORKSPACE_DIR / "progress.md"
+    targets = WORKSPACE_DIR / "targets.md"
     if progress.exists():
         try:
             text = progress.read_text(errors="replace")
@@ -840,7 +840,7 @@ def _research_start() -> float:
 
 
 def _snapshot_subsystem_mtimes() -> dict[str, float]:
-    subs_dir = WORKSPACE_DIR / PROJECT / "subsystems"
+    subs_dir = WORKSPACE_DIR / "subsystems"
     if not subs_dir.exists():
         return {}
     result = {}
