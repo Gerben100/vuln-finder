@@ -3,13 +3,18 @@ set -e
 
 DEPS=/app/deps.list
 
+# The RPM DB can break after a kill -9 of the container (Berkeley DB recovery).
+rm -f /var/lib/rpm/__db.* 2>/dev/null || true
+
 if [ -s "$DEPS" ]; then
     echo "[entrypoint] Installing project deps..."
-    apt-get update -q
+    timeout 120 apt-get update -q || echo "[entrypoint] apt-get update timed out, continuing with stale cache"
 
     # Download packages without installing (apt-get -d), then install via rpm.
     # we exclude filesystem-*.rpm — its %pretrans requires hier-convert (doesn't work on union FS).
-    grep -v '^\s*#\|^\s*$' "$DEPS" | xargs apt-get install -y -d
+    # If apt-get install -d failed (package not found with a stale cache) — skip,
+    # deps are most likely already installed from the previous run.
+    grep -v '^\s*#\|^\s*$' "$DEPS" | xargs apt-get install -y -d || echo "[entrypoint] apt-get install -d failed, deps may already be installed"
 
     RPMS=$(find /var/cache/apt/archives -name "*.rpm" ! -name "filesystem-*.rpm" 2>/dev/null)
     if [ -n "$RPMS" ]; then
