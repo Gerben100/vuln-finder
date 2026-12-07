@@ -578,6 +578,12 @@ def run_session(session_num: int) -> dict:
         # SUBSYSTEM_PARALLELISM is already in os.environ — the lead (fuzz-lead) reads it
         # itself and spawns that many apprentice sub-agents.
     }
+    # Optional egress proxy — CLAUDE_PROXY from config.env (empty = none).
+    # An externally set *_PROXY still wins (setdefault).
+    proxy = os.environ.get("CLAUDE_PROXY", "")
+    if proxy:
+        for _k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+            env.setdefault(_k, proxy)
 
     agents_def = {}
     for role, env_key in [
