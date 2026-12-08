@@ -138,3 +138,55 @@ class TestDetectRoleRepro:
             "Read the repro-worker skill. Fix repro.sh for the candidate. "
             "Problem: build fails")
         assert instance._detect_role(p) == "repro"
+
+
+class TestRefreshCredentials:
+    """_refresh_credentials picks between the host copy (CREDS_SRC) and the
+    container's self-refreshed copy (CREDS_DST). Regression guard for the AUTH
+    loop: a broken-but-later-dated container copy must not pin the container."""
+
+    NOW_MS = 1_700_000_000_000  # fixed "now" for the tests
+
+    def _write(self, path, expires_at_ms):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"claudeAiOauth": {"expiresAt": expires_at_ms}}))
+
+    def _run(self, tmp_path, src_exp, dst_exp):
+        src = tmp_path / "host" / ".credentials.json"
+        dst = tmp_path / "ws" / ".claude" / ".credentials.json"
+        self._write(src, src_exp)
+        if dst_exp is not None:
+            self._write(dst, dst_exp)
+        with patch.object(instance, "CREDS_SRC", src), \
+             patch.object(instance, "CREDS_DST", dst), \
+             patch("instance.time.time", return_value=self.NOW_MS / 1000):
+            instance._refresh_credentials()
+        return instance._get_oauth_expiry(dst)
+
+    def test_keeps_valid_newer_container_copy(self, tmp_path):
+        # dst is valid (far future) and newer than src → keep it, don't regress.
+        hour = 3_600_000
+        result = self._run(tmp_path, src_exp=self.NOW_MS + hour, dst_exp=self.NOW_MS + 10 * hour)
+        assert result == self.NOW_MS + 10 * hour
+
+    def test_expired_container_copy_falls_back_to_host(self, tmp_path):
+        # The bug: dst has a LATER expiresAt but is already expired (dead refresh
+        # token). Must fall back to the valid host copy instead of pinning to dst.
+        hour = 3_600_000
+        result = self._run(tmp_path, src_exp=self.NOW_MS + 5 * hour, dst_exp=self.NOW_MS - hour)
+        assert result == self.NOW_MS + 5 * hour
+
+    def test_newer_host_copy_wins(self, tmp_path):
+        hour = 3_600_000
+        result = self._run(tmp_path, src_exp=self.NOW_MS + 10 * hour, dst_exp=self.NOW_MS + hour)
+        assert result == self.NOW_MS + 10 * hour
+
+    def test_missing_container_copy_takes_host(self, tmp_path):
+        hour = 3_600_000
+        result = self._run(tmp_path, src_exp=self.NOW_MS + hour, dst_exp=None)
+        assert result == self.NOW_MS + hour
+
+    def test_near_expiry_within_skew_falls_back(self, tmp_path):
+        # dst expires in 2 min (< 5 min skew) → treated as expired → take host.
+        result = self._run(tmp_path, src_exp=self.NOW_MS + 3_600_000, dst_exp=self.NOW_MS + 120_000)
+        assert result == self.NOW_MS + 3_600_000

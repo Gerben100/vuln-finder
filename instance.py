@@ -532,19 +532,32 @@ def _get_oauth_expiry(path: Path) -> int:
 
 
 def _refresh_credentials() -> None:
-    """Copy credentials from bind-mount, but only if they're newer.
+    """Sync credentials from the read-only host mount into the workspace copy.
 
     Claude Code auto-refreshes OAuth tokens via the refresh token and writes
     the updated credentials back to CREDS_DST.  Blindly overwriting with the
     host copy (CREDS_SRC) would replace a freshly refreshed token with a stale
-    one, causing AUTH failures."""
+    one, so we keep the container's own copy — BUT ONLY WHILE IT IS STILL VALID.
+
+    Once CREDS_DST is expired, its later expiresAt is meaningless: the refresh
+    token behind it may have been rotated/revoked (e.g. a live host session
+    refreshed the shared creds), and the in-process refresh that kept it alive
+    is gone.  Trusting expiresAt ordering alone then pins the container to a
+    broken-but-later-dated copy forever, and every session dies with AUTH
+    ("OAuth session expired and could not be refreshed").  So when our copy is
+    expired we fall back to the host copy, which a live host session keeps
+    fresh — the host is the source of truth for recovery."""
     if not CREDS_SRC.exists():
         return
     try:
         CREDS_DST.parent.mkdir(parents=True, exist_ok=True)
+        now_ms = int(time.time() * 1000)
+        skew_ms = 5 * 60 * 1000  # treat tokens within 5 min of expiry as expired
         src_exp = _get_oauth_expiry(CREDS_SRC)
         dst_exp = _get_oauth_expiry(CREDS_DST)
-        if dst_exp >= src_exp and dst_exp > 0:
+        # Keep our own copy only if it is still valid AND at least as fresh as
+        # the host copy. Otherwise (expired, missing, or older) take the host's.
+        if dst_exp > now_ms + skew_ms and dst_exp >= src_exp:
             return
         shutil.copy2(CREDS_SRC, CREDS_DST)
         os.chmod(CREDS_DST, 0o644)
