@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-vuln-finder (hantis-ai) — a 24/7 automated security research system that uses Claude Code agents inside rootless Podman containers to find vulnerabilities in upstream open-source projects. Each container runs one project continuously: a lead agent orchestrates mapper, worker, and skeptic sub-agents in a loop of sessions.
+vuln-finder — a 24/7 automated security research system that uses Claude Code agents inside rootless Podman containers to find vulnerabilities in upstream open-source projects. Each container runs one project continuously: a lead agent orchestrates mapper, worker, and skeptic sub-agents in a loop of sessions.
 
 ## Commands
 
